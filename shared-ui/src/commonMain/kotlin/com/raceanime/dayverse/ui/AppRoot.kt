@@ -125,6 +125,9 @@ fun DayVerseApp(
     isDesktop: Boolean,
     store: DayVerseStore,
     storageDir: File = File(".").absoluteFile,
+    sourceBridge: PlatformSourceBridge = object : PlatformSourceBridge {},
+    onOpenInAppWebView: ((url: String, title: String) -> Unit)? = null,
+    onPlayVideo: ((url: String, title: String, headers: Map<String, String>) -> Unit)? = null,
     onPickLocalJar: ((onStatus: (String) -> Unit) -> Unit)? = null,
     onExportText: ((fileName: String, content: String) -> Unit)? = null,
     onOpenExternal: ((String) -> Unit)? = null
@@ -135,6 +138,9 @@ fun DayVerseApp(
     var bannerIsError by remember { mutableStateOf(false) }
     var novelChapterIdx by remember { mutableIntStateOf(0) }
     var showNovelReader by remember { mutableStateOf(false) }
+    var realNovelTitle by remember { mutableStateOf<String?>(null) }
+    var realChapterTitle by remember { mutableStateOf<String?>(null) }
+    var realChapterText by remember { mutableStateOf<String?>(null) }
     var activeExplorerSource by remember { mutableStateOf<ExtensionItem?>(null) }
     val installingProgress = remember { mutableStateMapOf<String, String>() }
 
@@ -167,12 +173,18 @@ fun DayVerseApp(
             if (showNovelReader) {
                 NovelReaderPreview(
                     chapterIdx = novelChapterIdx,
+                    customTitle = realNovelTitle,
+                    customChapterTitle = realChapterTitle,
+                    customBody = realChapterText,
                     theme = state.settings.novelTheme,
                     fontSize = state.settings.novelFontSize,
                     onChangeTheme = { nt -> updateState { it.copy(settings = it.settings.copy(novelTheme = nt)) } },
                     onPrev = { if (novelChapterIdx > 0) novelChapterIdx-- },
                     onNext = { novelChapterIdx++ },
-                    onClose = { showNovelReader = false }
+                    onClose = {
+                        showNovelReader = false
+                        realNovelTitle = null; realChapterTitle = null; realChapterText = null
+                    }
                 )
                 return@BoxWithConstraints
             }
@@ -182,7 +194,16 @@ fun DayVerseApp(
                     source = src,
                     http = http,
                     jsRuntime = jsRuntime,
+                    sourceBridge = sourceBridge,
                     onBack = { activeExplorerSource = null },
+                    onOpenInAppWebView = onOpenInAppWebView,
+                    onPlayVideo = onPlayVideo,
+                    onOpenNovelContent = { novelT, chT, body ->
+                        realNovelTitle = novelT
+                        realChapterTitle = chT
+                        realChapterText = body
+                        showNovelReader = true
+                    },
                     onOpenExternal = onOpenExternal
                 )
                 return@BoxWithConstraints
@@ -1093,6 +1114,9 @@ private fun DownloadsAndHistoryScreen(state: DayVerseState) {
 @Composable
 private fun NovelReaderPreview(
     chapterIdx: Int,
+    customTitle: String? = null,
+    customChapterTitle: String? = null,
+    customBody: String? = null,
     theme: NovelTheme,
     fontSize: Int,
     onChangeTheme: (NovelTheme) -> Unit,
@@ -1109,27 +1133,34 @@ private fun NovelReaderPreview(
     val fg = if (theme == NovelTheme.SEPIA || theme == NovelTheme.LIGHT) Color(0xFF1E293B) else Color(0xFFE2E8F0)
     Column(modifier = Modifier.fillMaxSize().background(bg).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Text("Chapter ${chapterIdx + 1}", fontWeight = FontWeight.Bold, color = fg, modifier = Modifier.weight(1f))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(customChapterTitle ?: "Chapter ${chapterIdx + 1}", fontWeight = FontWeight.Bold, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (!customTitle.isNullOrBlank()) Text(customTitle, fontSize = 11.sp, color = fg.copy(alpha = 0.7f), maxLines = 1)
+            }
             TextButton(onClick = onClose) { Text("Close") }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
             NovelTheme.entries.forEach { nt -> GlassPill(nt.label, theme == nt) { onChangeTheme(nt) } }
         }
         AnimatedContent(
-            targetState = chapterIdx,
+            targetState = customBody ?: chapterIdx.toString(),
             transitionSpec = { fadeIn() togetherWith fadeOut() },
             modifier = Modifier.weight(1f)
-        ) { idx ->
-            Text(
-                "Day Verse flicker-free reader — Chapter ${idx + 1}.\n\nTheme-matched crossfade eliminates white flashes across OLED Black, Dark, Sepia, and Light modes.",
-                fontSize = fontSize.sp,
-                lineHeight = (fontSize * 1.65f).sp,
-                color = fg
-            )
+        ) { _ ->
+            Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                Text(
+                    customBody ?: "Day Verse flicker-free reader — Chapter ${chapterIdx + 1}.\n\nTheme-matched crossfade eliminates white flashes across OLED Black, Dark, Sepia, and Light modes. Load any LNReader JS plugin to read real chapters here.",
+                    fontSize = fontSize.sp,
+                    lineHeight = (fontSize * 1.65f).sp,
+                    color = fg
+                )
+            }
         }
-        Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-            Button(onClick = onPrev, enabled = chapterIdx > 0) { Text("← Previous") }
-            Button(onClick = onNext) { Text("Next →") }
+        if (customBody == null) {
+            Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                Button(onClick = onPrev, enabled = chapterIdx > 0) { Text("← Previous") }
+                Button(onClick = onNext) { Text("Next →") }
+            }
         }
     }
 }

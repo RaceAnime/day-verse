@@ -12,8 +12,8 @@ android {
         applicationId = "com.raceanime.dayverse"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1101
-        versionName = "1.1.1"
+        versionCode = 2000
+        versionName = "2.0.0"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
@@ -60,4 +60,8 @@ dependencies {
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.exoplayer.hls)
     implementation(libs.media3.ui)
+    implementation(libs.jsoup)
+    implementation(libs.okhttp)
+    implementation(libs.rxjava1)
+    implementation(libs.gson)
 }
