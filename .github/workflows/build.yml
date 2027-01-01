@@ -1,4 +1,4 @@
-name: Build Day Verse (Android + Desktop x64)
+name: Build Day Verse (Android Mobile)
 
 on:
   push:
@@ -12,15 +12,39 @@ permissions:
 jobs:
   build-android:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.10.2"
+
+      - name: Accept Android SDK licenses & verify platforms
+        timeout-minutes: 5
+        continue-on-error: true
+        run: |
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          if [ -z "$SDK" ] || [ ! -d "$SDK" ]; then
+            echo "No Android SDK directory on runner."
+            exit 0
+          fi
+          LIC="$SDK/licenses"
+          sudo mkdir -p "$LIC"
+          printf '\n8933bad161af4178b1185d1a37fbf41ea5269c55\nd56f5187479451eabf01fb78af6dfcb131a6481e\n24333f8a63b6825ea9c5514f83c2829b004d1fee\n' | sudo tee "$LIC/android-sdk-license" > /dev/null
+          printf '\n84831b9409646a918e30573bab4c9c91346d8abd\n' | sudo tee "$LIC/android-sdk-preview-license" > /dev/null
+          MISSING=()
+          for P in android-34 android-35 android-36; do
+            [ -d "$SDK/platforms/$P" ] || MISSING+=("platforms;$P")
+          done
+          for B in 34.0.0 35.0.0; do
+            [ -d "$SDK/build-tools/$B" ] || MISSING+=("build-tools;$B")
+          done
+          if [ "${#MISSING[@]}" -gt 0 ] && [ -x "$SDK/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | timeout 240 "$SDK/cmdline-tools/latest/bin/sdkmanager" "${MISSING[@]}" || true
+          fi
+
       - name: Decode persistent release keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -30,68 +54,74 @@ jobs:
             echo "KEYSTORE_FILE=${{ runner.temp }}/dayverse-release.jks" >> "$GITHUB_ENV"
             echo "Using persistent static release keystore."
           else
-            echo "WARNING: KEYSTORE_BASE64 missing — falling back to debug key."
+            echo "WARNING: KEYSTORE_BASE64 missing — release APK will be unsigned."
           fi
-      - name: Build signed Android Release APK (arm64-v8a / armeabi-v7a / x86_64)
+
+      - uses: gradle/actions/setup-gradle@v4
+        continue-on-error: true
+        with:
+          gradle-version: "8.11.1"
+          cache-disabled: true
+
+      - name: Gradle fallback
+        run: |
+          if ! command -v gradle >/dev/null 2>&1; then
+            curl -L --fail --retry 3 --connect-timeout 30 --max-time 600 -o /tmp/gradle.zip \
+              https://services.gradle.org/distributions/gradle-8.11.1-bin.zip
+            unzip -q /tmp/gradle.zip -d /tmp
+            echo "/tmp/gradle-8.11.1/bin" >> "$GITHUB_PATH"
+          fi
+          gradle --version | head -n 5
+
+      - name: Fetch sherpa-onnx AAR
+        run: |
+          mkdir -p app/libs
+          if [ ! -s app/libs/sherpa-onnx.aar ]; then
+            for i in 1 2 3 4 5; do
+              curl -L --fail --retry 4 --retry-delay 8 --connect-timeout 30 --max-time 600 -o app/libs/sherpa-onnx.aar \
+                https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-1.13.8.aar && break
+              sleep 15
+            done
+          fi
+          ls -lh app/libs/sherpa-onnx.aar
+          SIZE=$(stat -c%s app/libs/sherpa-onnx.aar 2>/dev/null || echo 0)
+          if [ "$SIZE" -lt 10000000 ]; then
+            echo "::error::sherpa-onnx.aar is truncated ($SIZE bytes)"
+            exit 1
+          fi
+
+      - name: Build signed Android mobile Release APKs
         env:
+          GIT_SHA: ${{ github.sha }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: gradle --no-daemon :app-android:assembleRelease --stacktrace
-      - name: Stage APK & verify signing cert
+        run: |
+          gradle --no-daemon :app:assembleRelease --stacktrace
+
+      - name: Stage APKs & verify signing cert
         run: |
           mkdir -p dist-android
-          cp app-android/build/outputs/apk/release/app-android-release.apk dist-android/DayVerse-android.apk
-          cd dist-android && sha256sum DayVerse-android.apk > SHA256SUMS-android.txt
-          "$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -n 1)/apksigner" verify --print-certs DayVerse-android.apk
+          OUT="app/build/outputs/apk/release"
+          ls -lh "$OUT/"
+          cp "$OUT/app-arm64-v8a-release.apk" dist-android/DayVerse-arm64-v8a.apk
+          cp "$OUT/app-armeabi-v7a-release.apk" dist-android/DayVerse-armeabi-v7a.apk
+          cp "$OUT/app-universal-release.apk" dist-android/DayVerse-universal.apk
+          cd dist-android && sha256sum DayVerse-*.apk > SHA256SUMS-android.txt
+          APKSIGNER="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -n 1)/apksigner"
+          if [ -x "$APKSIGNER" ] && [ -n "${KEYSTORE_FILE:-}" ]; then
+            "$APKSIGNER" verify --print-certs DayVerse-arm64-v8a.apk
+          fi
+
       - uses: actions/upload-artifact@v4
         with:
           name: DayVerse-android
           path: dist-android/*
 
-  build-desktop-linux:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.10.2"
-      - name: Build Desktop x64 Linux distribution
-        run: gradle --no-daemon :app-desktop:createDistributable --stacktrace
-      - name: Package tarball
-        run: |
-          mkdir -p dist-desktop
-          tar -czf dist-desktop/DayVerse-linux-x64.tar.gz -C app-desktop/build/compose/binaries/main/app DayVerse
-          cd dist-desktop && sha256sum DayVerse-linux-x64.tar.gz > SHA256SUMS-linux.txt
-      - uses: actions/upload-artifact@v4
-        with:
-          name: DayVerse-linux-x64
-          path: dist-desktop/*
-
-  publish-release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [ build-android, build-desktop-linux ]
-    runs-on: ubuntu-latest
-    steps:
-      - name: Download Android artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: DayVerse-android
-          path: release-dist
-      - name: Download Desktop Linux artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: DayVerse-linux-x64
-          path: release-dist
-      - name: List release assets
-        run: ls -lh release-dist/
-      - name: Publish GitHub Release
+      - name: Publish GitHub Release on tag
+        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           name: "Day Verse ${{ github.ref_name }}"
           generate_release_notes: true
-          files: release-dist/*
+          files: dist-android/*

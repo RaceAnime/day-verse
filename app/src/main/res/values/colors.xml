@@ -1,0 +1,16 @@
+<resources>
+    <color name="hikari_bg">#070B14</color>
+    <color name="ic_launcher_background">#070B14</color>
+
+    <!-- Day Verse Aurora player accent: cyan → indigo gradient -->
+    <color name="hikari_accent_start">#38BDF8</color>
+    <color name="hikari_accent_end">#818CF8</color>
+    <color name="hikari_accent_mid">#6366F1</color>
+    <color name="hikari_accent_soft">#2DD4BF</color>
+    <color name="hikari_accent_ripple">#3338BDF8</color>
+
+    <!-- Aurora glass fills -->
+    <color name="hikari_glass">#33FFFFFF</color>
+    <color name="hikari_glass_stroke">#40818CF8</color>
+    <color name="hikari_glass_dark">#B3070B14</color>
+</resources>
