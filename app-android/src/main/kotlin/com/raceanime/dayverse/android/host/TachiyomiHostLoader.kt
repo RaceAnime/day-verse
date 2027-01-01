@@ -22,7 +22,7 @@ import eu.kanade.tachiyomi.source.SChapter
 import eu.kanade.tachiyomi.source.SEpisode
 import eu.kanade.tachiyomi.source.SManga
 import eu.kanade.tachiyomi.source.SourceFactory
-import uy.kohesive.injekt.InjektKt
+import uy.kohesive.injekt.InjektAppHolder
 import java.io.File
 
 /**
@@ -37,7 +37,7 @@ class TachiyomiHostLoader(private val context: Context) {
     private val loadedObjects = mutableMapOf<String, Any>()
 
     init {
-        InjektKt.appContext = context.applicationContext
+        InjektAppHolder.appContext = context.applicationContext
     }
 
     @Synchronized

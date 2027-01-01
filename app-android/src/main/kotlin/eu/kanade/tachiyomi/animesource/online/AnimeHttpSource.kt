@@ -12,10 +12,12 @@ import okhttp3.Headers
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
-import uy.kohesive.injekt.InjektKt
+import uy.kohesive.injekt.Injekt
 
 abstract class AnimeHttpSource : AnimeCatalogueSource {
-    protected open val network: NetworkHelper by lazy { InjektKt.networkHelper }
+    protected open val network: NetworkHelper by lazy {
+        Injekt.getInstance(NetworkHelper::class.java) as NetworkHelper
+    }
     abstract val baseUrl: String
     open val versionId: Int = 1
     override val lang: String = "en"

@@ -68,6 +68,11 @@ class CloudStreamHostLoader(private val context: Context) {
         val cls = loader.loadClass(pluginClassName)
         val instance = cls.getDeclaredConstructor().newInstance()
         val api: MainAPI = when (instance) {
+            is com.lagradost.cloudstream3.plugins.BasePlugin -> {
+                instance.load(context)
+                instance.registeredApis.firstOrNull()
+                    ?: error("Plugin '$pluginClassName' loaded but registered 0 MainAPI providers")
+            }
             is Plugin -> {
                 instance.load(context)
                 instance.registeredApis.firstOrNull()

@@ -1,3 +1,4 @@
+@file:JvmName("MainAPIKt")
 package com.lagradost.cloudstream3
 
 import android.content.Context
