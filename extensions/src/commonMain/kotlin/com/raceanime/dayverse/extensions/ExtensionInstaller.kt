@@ -31,7 +31,8 @@ class ExtensionInstaller(
         val urlLower = ext.downloadUrl.lowercase()
         val fileExt = when {
             ext.engine == EngineKind.STREMIO -> "json"
-            ext.engine == EngineKind.LNREADER || urlLower.endsWith(".js") -> "js"
+            ext.engine == EngineKind.HIKARI || urlLower.endsWith(".hiki") -> "hiki"
+            ext.engine == EngineKind.LNREADER || ext.engine == EngineKind.ANYMEX || urlLower.endsWith(".js") -> "js"
             ext.engine == EngineKind.CLOUDSTREAM || ext.engine == EngineKind.SKYSTREAM || urlLower.endsWith(".cs3") -> "cs3"
             urlLower.endsWith(".jar") -> "jar"
             urlLower.endsWith(".apk") -> "apk"

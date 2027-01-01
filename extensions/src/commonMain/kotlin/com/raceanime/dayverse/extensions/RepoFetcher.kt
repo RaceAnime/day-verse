@@ -297,7 +297,7 @@ class RepoFetcher(private val http: HttpGateway) {
                     // 3. Direct embedded arrays (`plugins`, `extensions`, `providers`, `sources`, `items`)
                     if (nestedRepos == null && pluginLists == null) {
                         var matchedEmbedded = false
-                        for (key in listOf("plugins", "extensions", "providers", "sources", "items")) {
+                        for (key in listOf("plugins", "extensions", "providers", "sources", "modules", "packages", "items", "data")) {
                             val arr = el[key] as? JsonArray
                             if (arr != null) {
                                 val parsed = parseArrayEntries(arr, repo, url)
@@ -413,7 +413,7 @@ class RepoFetcher(private val http: HttpGateway) {
                     )
                 }
 
-                EngineKind.CLOUDSTREAM, EngineKind.SKYSTREAM -> {
+                EngineKind.CLOUDSTREAM, EngineKind.SKYSTREAM, EngineKind.HIKARI -> {
                     val internal = o["internalName"]?.jsonPrimitive?.contentOrNull
                         ?: o["id"]?.jsonPrimitive?.contentOrNull
                         ?: o["name"]?.jsonPrimitive?.contentOrNull
@@ -422,9 +422,11 @@ class RepoFetcher(private val http: HttpGateway) {
                     val ver = o["version"]?.jsonPrimitive?.contentOrNull ?: "1"
                     val lang = o["language"]?.jsonPrimitive?.contentOrNull
                         ?: o["lang"]?.jsonPrimitive?.contentOrNull ?: "en"
-                    val rawUrl = o["url"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val rawUrl = o["url"]?.jsonPrimitive?.contentOrNull
+                        ?: o["downloadUrl"]?.jsonPrimitive?.contentOrNull.orEmpty()
                     val dlUrl = if (rawUrl.isNotBlank()) RepoUrlNormalizer.resolveRelative(sourceUrl, rawUrl) else ""
                     val rawIcon = o["iconUrl"]?.jsonPrimitive?.contentOrNull
+                        ?: o["icon"]?.jsonPrimitive?.contentOrNull
                     val icon = rawIcon?.takeIf { it.isNotBlank() }?.replace("%size%", "64")
                     val desc = o["description"]?.jsonPrimitive?.contentOrNull.orEmpty()
                     val types = (o["tvTypes"] as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
@@ -438,7 +440,8 @@ class RepoFetcher(private val http: HttpGateway) {
                         lang = lang.lowercase().take(8),
                         engine = repo.engine,
                         repoId = repo.id,
-                        baseUrl = o["repositoryUrl"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                        baseUrl = o["repositoryUrl"]?.jsonPrimitive?.contentOrNull
+                            ?: o["baseUrl"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                         downloadUrl = dlUrl,
                         iconUrl = icon,
                         internalName = internal,
@@ -453,32 +456,42 @@ class RepoFetcher(private val http: HttpGateway) {
                 }
 
                 else -> {
-                    // Tachiyomi / Mihon / Aniyomi (`index.min.json`)
+                    // Tachiyomi / Mihon / Aniyomi / Kotatsu / IReader / Nuvio / Vega / Zangetsu / Anymex / Seanime
                     val pkg = o["pkg"]?.jsonPrimitive?.contentOrNull
                         ?: o["id"]?.jsonPrimitive?.contentOrNull
+                        ?: o["internalName"]?.jsonPrimitive?.contentOrNull
+                        ?: o["name"]?.jsonPrimitive?.contentOrNull
                         ?: return@mapNotNull null
                     val name = (o["name"]?.jsonPrimitive?.contentOrNull ?: pkg)
                         .removePrefix("Tachiyomi: ")
                         .removePrefix("Aniyomi: ")
                         .removePrefix("Mihon: ")
                     val ver = o["version"]?.jsonPrimitive?.contentOrNull ?: "1.0.0"
-                    val lang = o["lang"]?.jsonPrimitive?.contentOrNull ?: "all"
+                    val lang = o["lang"]?.jsonPrimitive?.contentOrNull
+                        ?: o["language"]?.jsonPrimitive?.contentOrNull ?: "all"
                     val nsfw = (o["nsfw"]?.jsonPrimitive?.contentOrNull == "1") ||
                         (o["nsfw"]?.jsonPrimitive?.booleanOrNull == true)
                     val apk = o["apk"]?.jsonPrimitive?.contentOrNull
-                        ?: o["url"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                        ?: o["url"]?.jsonPrimitive?.contentOrNull
+                        ?: o["downloadUrl"]?.jsonPrimitive?.contentOrNull
+                        ?: o["scriptUrl"]?.jsonPrimitive?.contentOrNull
+                        ?: o["manifestURI"]?.jsonPrimitive?.contentOrNull.orEmpty()
                     val dlUrl = when {
                         apk.startsWith("http://", true) || apk.startsWith("https://", true) -> apk
-                        apk.isNotBlank() -> "$baseDir/apk/${apk.trimStart('/')}"
+                        apk.isNotBlank() && repo.engine in setOf(EngineKind.MIHON, EngineKind.ANIYOMI) -> "$baseDir/apk/${apk.trimStart('/')}"
+                        apk.isNotBlank() -> RepoUrlNormalizer.resolveRelative(sourceUrl, apk)
                         else -> ""
                     }
                     val firstSrc = (o["sources"] as? JsonArray)?.firstOrNull()?.let { it as? JsonObject }
                     val site = o["baseUrl"]?.jsonPrimitive?.contentOrNull
+                        ?: o["site"]?.jsonPrimitive?.contentOrNull
                         ?: firstSrc?.get("baseUrl")?.jsonPrimitive?.contentOrNull.orEmpty()
-                    val icon = o["icon"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                    val icon = (o["icon"]?.jsonPrimitive?.contentOrNull ?: o["iconUrl"]?.jsonPrimitive?.contentOrNull)
+                        ?.takeIf { it.isNotBlank() }
                         ?.let { RepoUrlNormalizer.resolveRelative(sourceUrl, it) }
+                    val safeId = pkg.lowercase().replace(Regex("[^a-z0-9._-]"), "_")
                     ExtensionItem(
-                        id = "${repo.engine.id}_$pkg",
+                        id = "${repo.engine.id}_$safeId",
                         name = name,
                         version = ver,
                         lang = lang.lowercase().take(8),
@@ -488,7 +501,8 @@ class RepoFetcher(private val http: HttpGateway) {
                         downloadUrl = dlUrl,
                         iconUrl = icon,
                         packageId = pkg,
-                        nsfw = nsfw
+                        nsfw = nsfw,
+                        notes = o["description"]?.jsonPrimitive?.contentOrNull.orEmpty().take(120)
                     )
                 }
             }

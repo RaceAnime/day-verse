@@ -9,8 +9,12 @@ import com.raceanime.dayverse.ui.MediaDetailUnit
 import com.raceanime.dayverse.ui.NativeExploreResult
 import com.raceanime.dayverse.ui.PlayableStream
 import dalvik.system.DexClassLoader
+import eu.kanade.tachiyomi.animesource.AnimeSourceFactory
+import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
+import eu.kanade.tachiyomi.animesource.model.SAnime as RealSAnime
+import eu.kanade.tachiyomi.animesource.model.SEpisode as RealSEpisode
+import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource as RealAnimeHttpSource
 import eu.kanade.tachiyomi.source.AnimeHttpSource
-import eu.kanade.tachiyomi.source.AnimeSourceFactory
 import eu.kanade.tachiyomi.source.FilterList
 import eu.kanade.tachiyomi.source.HttpSource
 import eu.kanade.tachiyomi.source.SAnime
@@ -18,19 +22,23 @@ import eu.kanade.tachiyomi.source.SChapter
 import eu.kanade.tachiyomi.source.SEpisode
 import eu.kanade.tachiyomi.source.SManga
 import eu.kanade.tachiyomi.source.SourceFactory
+import uy.kohesive.injekt.InjektKt
 import java.io.File
 
 /**
  * Sandboxed Android `DexClassLoader` host for Tachiyomi / Mihon / Aniyomi `.apk` extensions.
  *
- * Uses `PackageManager.getPackageArchiveInfo()` to read extension class metadata without
- * installing the APK on the Android system, loads `classes.dex` read-only (Android 14+ safe),
- * and surfaces exact `LinkageError` / `NoClassDefFoundError` symbols cleanly if an extension
- * depends on an unshimmed Tachiyomi SDK class.
+ * Supports BOTH modern Aniyomi v16 (`eu.kanade.tachiyomi.animesource.online.AnimeHttpSource`)
+ * AND Tachiyomi/Mihon (`eu.kanade.tachiyomi.source.HttpSource`) without installing the APK
+ * system-wide (read-only copy for Android 14+ compliance).
  */
 class TachiyomiHostLoader(private val context: Context) {
 
     private val loadedObjects = mutableMapOf<String, Any>()
+
+    init {
+        InjektKt.appContext = context.applicationContext
+    }
 
     @Synchronized
     private fun loadSourceInstance(ext: ExtensionItem): Result<Any> = runCatching {
@@ -58,8 +66,10 @@ class TachiyomiHostLoader(private val context: Context) {
             ?: error("APK manifest missing tachiyomi.extension.class / tachiyomi.animeextension.class")
 
         val pkgName = pkgInfo.packageName.orEmpty()
-        val firstClass = rawClass.split(';').first().trim()
-        val fullClassName = if (firstClass.startsWith(".")) pkgName + firstClass else firstClass
+        val candidates = rawClass.split(';')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .map { if (it.startsWith(".")) pkgName + it else it }
 
         val optDir = File(context.codeCacheDir, "apk_opt").apply { mkdirs() }
         val loader = DexClassLoader(
@@ -68,12 +78,24 @@ class TachiyomiHostLoader(private val context: Context) {
             null,
             TachiyomiHostLoader::class.java.classLoader
         )
-        val cls = loader.loadClass(fullClassName)
-        val inst = cls.getDeclaredConstructor().newInstance()
-        val resolved = when (inst) {
-            is SourceFactory -> inst.createSources().firstOrNull() ?: error("SourceFactory returned 0 sources")
-            is AnimeSourceFactory -> inst.createSources().firstOrNull() ?: error("AnimeSourceFactory returned 0 sources")
-            else -> inst
+
+        var lastErr: Throwable? = null
+        var inst: Any? = null
+        for (fullClassName in candidates) {
+            try {
+                val cls = loader.loadClass(fullClassName)
+                inst = cls.getDeclaredConstructor().newInstance()
+                break
+            } catch (t: Throwable) {
+                lastErr = t
+            }
+        }
+        val created = inst ?: throw (lastErr ?: ClassNotFoundException("No extension class loadable from $candidates"))
+        val resolved = when (created) {
+            is SourceFactory -> created.createSources().firstOrNull() ?: error("SourceFactory returned 0 sources")
+            is AnimeSourceFactory -> created.createSources().firstOrNull() ?: error("AnimeSourceFactory returned 0 sources")
+            is eu.kanade.tachiyomi.source.AnimeSourceFactory -> created.createSources().firstOrNull() ?: error("AnimeSourceFactory returned 0 sources")
+            else -> created
         }
         loadedObjects[ext.id] = resolved
         resolved
@@ -83,6 +105,17 @@ class TachiyomiHostLoader(private val context: Context) {
         return try {
             val src = loadSourceInstance(ext).getOrElse { return Result.failure(it) }
             when (src) {
+                is RealAnimeHttpSource -> {
+                    val res = when {
+                        mode == "search" && query.isNotBlank() -> src.getSearchAnime(page, query, AnimeFilterList())
+                        mode == "latest" -> src.getLatestUpdates(page)
+                        else -> src.getPopularAnime(page)
+                    }
+                    val items = res.animes.mapIndexed { i, a ->
+                        ExplorerItemData("an_${i}_${a.url}", a.title, src.name, a.url, a.thumbnail_url)
+                    }
+                    Result.success(NativeExploreResult(items.distinctBy { it.id }, "Loaded ${items.size} item(s) via Aniyomi v16 host (${src.name})"))
+                }
                 is AnimeHttpSource -> {
                     val res = when {
                         mode == "search" && query.isNotBlank() -> src.fetchSearchSync(page, query)
@@ -107,13 +140,13 @@ class TachiyomiHostLoader(private val context: Context) {
                     Result.success(NativeExploreResult(items.distinctBy { it.id }, "Loaded ${items.size} item(s) via Mihon host (${src.name})"))
                 }
                 else -> Result.failure(
-                    IllegalStateException("Loaded class '${src::class.java.name}' requires unshimmed Tachiyomi/Aniyomi SDK base class.")
+                    IllegalStateException("Loaded '${src::class.java.name}' but it does not match a shimmed Tachiyomi/Aniyomi base class.")
                 )
             }
         } catch (t: Throwable) {
             Result.failure(
                 IllegalStateException(
-                    "APK host error (${t::class.simpleName}): ${t.message}. Tip: tap 'Open in WebView' to browse & sniff streams in-app."
+                    "APK host (${t::class.simpleName}): ${t.message} — use In-App WebView above to browse & play detected streams directly."
                 )
             )
         }
@@ -123,6 +156,16 @@ class TachiyomiHostLoader(private val context: Context) {
         return try {
             val src = loadSourceInstance(ext).getOrElse { return Result.failure(it) }
             when (src) {
+                is RealAnimeHttpSource -> {
+                    val anime = RealSAnime.create().apply { url = itemUrl }
+                    val eps = src.getEpisodeList(anime)
+                    Result.success(
+                        MediaDetailData(
+                            title = src.name,
+                            units = eps.mapIndexed { i, e -> MediaDetailUnit("ep_${i}_${e.url}", e.name.ifBlank { "Episode ${i + 1}" }, e.url, e.episode_number) }
+                        )
+                    )
+                }
                 is AnimeHttpSource -> {
                     val eps = src.fetchEpisodesSync(SAnime(url = itemUrl))
                     Result.success(
@@ -151,18 +194,34 @@ class TachiyomiHostLoader(private val context: Context) {
     suspend fun loadStreams(ext: ExtensionItem, unitUrl: String): Result<List<PlayableStream>> {
         return try {
             val src = loadSourceInstance(ext).getOrElse { return Result.failure(it) }
-            if (src is AnimeHttpSource) {
-                val vids = src.fetchVideosSync(SEpisode(url = unitUrl))
-                Result.success(
-                    vids.map { v ->
-                        val hdrs = buildMap {
-                            v.headers?.names()?.forEach { n -> v.headers.get(n)?.let { put(n, it) } }
+            when (src) {
+                is RealAnimeHttpSource -> {
+                    val ep = RealSEpisode.create().apply { url = unitUrl }
+                    val vids = src.getVideoList(ep)
+                    Result.success(
+                        vids.map { v ->
+                            val hdrs = buildMap {
+                                v.headers?.names()?.forEach { n -> v.headers?.get(n)?.let { put(n, it) } }
+                            }
+                            val u = v.videoUrl ?: v.url
+                            PlayableStream(v.quality.ifBlank { "Stream" }, u, v.quality, u.contains(".m3u8", true), hdrs)
                         }
-                        val u = v.videoUrl ?: v.url
-                        PlayableStream(v.quality.ifBlank { "Stream" }, u, v.quality, u.contains(".m3u8", true), hdrs)
-                    }
-                )
-            } else Result.success(emptyList())
+                    )
+                }
+                is AnimeHttpSource -> {
+                    val vids = src.fetchVideosSync(SEpisode(url = unitUrl))
+                    Result.success(
+                        vids.map { v ->
+                            val hdrs = buildMap {
+                                v.headers?.names()?.forEach { n -> v.headers.get(n)?.let { put(n, it) } }
+                            }
+                            val u = v.videoUrl ?: v.url
+                            PlayableStream(v.quality.ifBlank { "Stream" }, u, v.quality, u.contains(".m3u8", true), hdrs)
+                        }
+                    )
+                }
+                else -> Result.success(emptyList())
+            }
         } catch (t: Throwable) {
             Result.failure(IllegalStateException("APK video error (${t::class.simpleName}): ${t.message}"))
         }

@@ -181,7 +181,11 @@ fun SourceExplorerScreen(
                         }
 
                         else -> {
-                            NativeExploreResult(emptyList(), "Adapter '${source.engine.displayName}' is marked Parser Pending.")
+                            val localNote = source.localPath?.let { "Saved locally at $it." } ?: "Metadata loaded."
+                            NativeExploreResult(
+                                emptyList(),
+                                "$localNote In-app bytecode adapter for ${source.engine.displayName} is not embedded yet — tap 'Open in In-App WebView' above to browse & play detected streams directly in Day Verse."
+                            )
                         }
                     }
                 }
