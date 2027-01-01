@@ -22,11 +22,11 @@ kotlin {
             dependencies {
                 implementation(project(":core"))
                 implementation(project(":extensions"))
-                implementation(compose.runtime)
-                implementation(compose.foundation)
-                implementation(compose.material3)
-                implementation(compose.materialIconsExtended)
-                implementation(compose.animation)
+                api(compose.runtime)
+                api(compose.foundation)
+                api(compose.material3)
+                api(compose.materialIconsExtended)
+                api(compose.animation)
                 implementation(libs.kotlinx.coroutines.core)
             }
         }
