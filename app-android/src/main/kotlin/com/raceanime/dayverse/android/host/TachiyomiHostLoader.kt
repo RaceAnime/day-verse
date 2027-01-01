@@ -22,15 +22,20 @@ import eu.kanade.tachiyomi.source.SChapter
 import eu.kanade.tachiyomi.source.SEpisode
 import eu.kanade.tachiyomi.source.SManga
 import eu.kanade.tachiyomi.source.SourceFactory
+import eu.kanade.tachiyomi.source.model.FilterList as RealFilterList
+import eu.kanade.tachiyomi.source.model.SChapter as RealSChapter
+import eu.kanade.tachiyomi.source.model.SManga as RealSManga
+import eu.kanade.tachiyomi.source.online.HttpSource as RealHttpSource
 import uy.kohesive.injekt.InjektAppHolder
 import java.io.File
 
 /**
  * Sandboxed Android `DexClassLoader` host for Tachiyomi / Mihon / Aniyomi `.apk` extensions.
  *
- * Supports BOTH modern Aniyomi v16 (`eu.kanade.tachiyomi.animesource.online.AnimeHttpSource`)
- * AND Tachiyomi/Mihon (`eu.kanade.tachiyomi.source.HttpSource`) without installing the APK
- * system-wide (read-only copy for Android 14+ compliance).
+ * Supports:
+ *  - Modern Aniyomi v16 (`eu.kanade.tachiyomi.animesource.online.AnimeHttpSource` / `ParsedAnimeHttpSource`)
+ *  - Modern Mihon / Tachiyomi (`eu.kanade.tachiyomi.source.online.HttpSource` / `ParsedHttpSource`)
+ *  - Legacy compat base classes (`eu.kanade.tachiyomi.source.HttpSource` / `AnimeHttpSource`)
  */
 class TachiyomiHostLoader(private val context: Context) {
 
@@ -50,6 +55,7 @@ class TachiyomiHostLoader(private val context: Context) {
         val hostDir = File(context.filesDir, "apk_host").apply { mkdirs() }
         val safeApk = File(hostDir, "${ext.id.replace(Regex("[^A-Za-z0-9._-]"), "_")}.apk")
         if (!safeApk.exists() || safeApk.length() != src.length()) {
+            if (safeApk.exists()) safeApk.setWritable(true)
             src.copyTo(safeApk, overwrite = true)
         }
         safeApk.setReadOnly()
@@ -75,7 +81,7 @@ class TachiyomiHostLoader(private val context: Context) {
         val loader = DexClassLoader(
             safeApk.absolutePath,
             optDir.absolutePath,
-            null,
+            context.applicationInfo?.nativeLibraryDir,
             TachiyomiHostLoader::class.java.classLoader
         )
 
@@ -112,9 +118,20 @@ class TachiyomiHostLoader(private val context: Context) {
                         else -> src.getPopularAnime(page)
                     }
                     val items = res.animes.mapIndexed { i, a ->
-                        ExplorerItemData("an_${i}_${a.url}", a.title, src.name, a.url, a.thumbnail_url)
+                        ExplorerItemData("an_${i}_${a.url}", a.title, src.name, a.url, a.thumbnail_url, "Anime")
                     }
                     Result.success(NativeExploreResult(items.distinctBy { it.id }, "Loaded ${items.size} item(s) via Aniyomi v16 host (${src.name})"))
+                }
+                is RealHttpSource -> {
+                    val res = when {
+                        mode == "search" && query.isNotBlank() -> src.getSearchManga(page, query, RealFilterList())
+                        mode == "latest" -> src.getLatestUpdates(page)
+                        else -> src.getPopularManga(page)
+                    }
+                    val items = res.mangas.mapIndexed { i, m ->
+                        ExplorerItemData("mg_${i}_${m.url}", m.title, src.name, m.url, m.thumbnail_url, "Manga")
+                    }
+                    Result.success(NativeExploreResult(items.distinctBy { it.id }, "Loaded ${items.size} item(s) via Mihon host (${src.name})"))
                 }
                 is AnimeHttpSource -> {
                     val res = when {
@@ -123,7 +140,7 @@ class TachiyomiHostLoader(private val context: Context) {
                         else -> src.fetchPopularSync(page)
                     }
                     val items = res.animes.mapIndexed { i, a ->
-                        ExplorerItemData("an_${i}_${a.url}", a.title, src.name, a.url, a.thumbnail_url)
+                        ExplorerItemData("an_${i}_${a.url}", a.title, src.name, a.url, a.thumbnail_url, "Anime")
                     }
                     Result.success(NativeExploreResult(items.distinctBy { it.id }, "Loaded ${items.size} item(s) via Aniyomi host (${src.name})"))
                 }
@@ -135,18 +152,18 @@ class TachiyomiHostLoader(private val context: Context) {
                     }
                     val res = obs.toBlocking().first()
                     val items = res.mangas.mapIndexed { i, m ->
-                        ExplorerItemData("mg_${i}_${m.url}", m.title, src.name, m.url, m.thumbnail_url)
+                        ExplorerItemData("mg_${i}_${m.url}", m.title, src.name, m.url, m.thumbnail_url, "Manga")
                     }
                     Result.success(NativeExploreResult(items.distinctBy { it.id }, "Loaded ${items.size} item(s) via Mihon host (${src.name})"))
                 }
                 else -> Result.failure(
-                    IllegalStateException("Loaded '${src::class.java.name}' but it does not match a shimmed Tachiyomi/Aniyomi base class.")
+                    IllegalStateException("Loaded '${src::class.java.name}' (super: ${src::class.java.superclass?.name}) — unsupported base class.")
                 )
             }
         } catch (t: Throwable) {
             Result.failure(
                 IllegalStateException(
-                    "APK host (${t::class.simpleName}): ${t.message} — use In-App WebView above to browse & play detected streams directly."
+                    "APK host (${t::class.simpleName}): ${t.message} — tap In-App WebView above to browse & play detected streams directly."
                 )
             )
         }
@@ -158,11 +175,35 @@ class TachiyomiHostLoader(private val context: Context) {
             when (src) {
                 is RealAnimeHttpSource -> {
                     val anime = RealSAnime.create().apply { url = itemUrl }
+                    val details = runCatching { src.getAnimeDetails(anime) }.getOrNull()
                     val eps = src.getEpisodeList(anime)
                     Result.success(
                         MediaDetailData(
-                            title = src.name,
-                            units = eps.mapIndexed { i, e -> MediaDetailUnit("ep_${i}_${e.url}", e.name.ifBlank { "Episode ${i + 1}" }, e.url, e.episode_number) }
+                            title = details?.title?.ifBlank { src.name } ?: src.name,
+                            summary = details?.description.orEmpty(),
+                            author = details?.author.orEmpty(),
+                            posterUrl = details?.thumbnail_url,
+                            genres = details?.getGenres().orEmpty(),
+                            units = eps.mapIndexed { i, e ->
+                                MediaDetailUnit("ep_${i}_${e.url}", e.name.ifBlank { "Episode ${i + 1}" }, e.url, e.episode_number)
+                            }
+                        )
+                    )
+                }
+                is RealHttpSource -> {
+                    val manga = RealSManga.create().apply { url = itemUrl }
+                    val details = runCatching { src.getMangaDetails(manga) }.getOrNull()
+                    val chs = src.getChapterList(manga)
+                    Result.success(
+                        MediaDetailData(
+                            title = details?.title?.ifBlank { src.name } ?: src.name,
+                            summary = details?.description.orEmpty(),
+                            author = details?.author.orEmpty(),
+                            posterUrl = details?.thumbnail_url,
+                            genres = details?.getGenres().orEmpty(),
+                            units = chs.mapIndexed { i, c ->
+                                MediaDetailUnit("ch_${i}_${c.url}", c.name.ifBlank { "Chapter ${i + 1}" }, c.url, c.chapter_number)
+                            }
                         )
                     )
                 }
@@ -230,10 +271,21 @@ class TachiyomiHostLoader(private val context: Context) {
     suspend fun loadMangaPages(ext: ExtensionItem, chapterUrl: String): Result<List<String>> {
         return try {
             val src = loadSourceInstance(ext).getOrElse { return Result.failure(it) }
-            if (src is HttpSource) {
-                val pages = src.fetchPageListSync(SChapter(url = chapterUrl))
-                Result.success(pages.mapNotNull { it.imageUrl ?: it.url.takeIf { s -> s.startsWith("http") } })
-            } else Result.success(emptyList())
+            when (src) {
+                is RealHttpSource -> {
+                    val pages = src.getPageList(RealSChapter.create().apply { url = chapterUrl })
+                    Result.success(pages.mapNotNull { p ->
+                        p.imageUrl?.takeIf { it.startsWith("http") }
+                            ?: runCatching { src.getImageUrl(p) }.getOrNull()?.takeIf { it.startsWith("http") }
+                            ?: p.url.takeIf { it.startsWith("http") }
+                    })
+                }
+                is HttpSource -> {
+                    val pages = src.fetchPageListSync(SChapter(url = chapterUrl))
+                    Result.success(pages.mapNotNull { it.imageUrl ?: it.url.takeIf { s -> s.startsWith("http") } })
+                }
+                else -> Result.success(emptyList())
+            }
         } catch (t: Throwable) {
             Result.failure(IllegalStateException("APK page error (${t::class.simpleName}): ${t.message}"))
         }

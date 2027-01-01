@@ -51,10 +51,10 @@ class HttpGateway(
         return try {
             val host = url.substringAfter("://", "").substringBefore('/').lowercase()
             val resp = client.get(url) {
-                header("User-Agent", "DayVerse/1.1 (Android; Multi-Engine)")
+                header("User-Agent", headers["User-Agent"] ?: "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36")
                 header("Accept", "application/json, text/plain, */*")
                 cookieJar[host]?.takeIf { it.isNotBlank() }?.let { header("Cookie", it) }
-                headers.forEach { (k, v) -> header(k, v) }
+                headers.forEach { (k, v) -> if (!k.equals("User-Agent", true)) header(k, v) }
             }
             val finalUrl = runCatching { resp.request.url.toString() }.getOrDefault(url)
             val ct = resp.headers["Content-Type"].orEmpty()
@@ -71,6 +71,29 @@ class HttpGateway(
             val msg = "${e::class.simpleName}: ${e.message ?: "Network error"}"
             HttpResponseData(0, "", false, finalUrl = url, contentType = "", error = msg)
         }
+    }
+
+    suspend fun getBytes(url: String, headers: Map<String, String> = emptyMap(), maxBytes: Int = 12 * 1024 * 1024): ByteArray? {
+        return runCatching {
+            val host = url.substringAfter("://", "").substringBefore('/').lowercase()
+            val resp = client.get(url) {
+                header("User-Agent", headers["User-Agent"] ?: "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36")
+                header("Accept", "image/*,*/*;q=0.8")
+                cookieJar[host]?.takeIf { it.isNotBlank() }?.let { header("Cookie", it) }
+                headers.forEach { (k, v) -> if (!k.equals("User-Agent", true)) header(k, v) }
+            }
+            if (!resp.status.isSuccess()) return@runCatching null
+            val channel = resp.bodyAsChannel()
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(16 * 1024)
+            while (!channel.isClosedForRead) {
+                val n = channel.readAvailable(buf, 0, buf.size)
+                if (n <= 0) break
+                if (out.size() + n > maxBytes) return@runCatching null
+                out.write(buf, 0, n)
+            }
+            out.toByteArray()
+        }.getOrNull()
     }
 
     /**

@@ -88,7 +88,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             var activePlayer by remember { mutableStateOf<ActivePlayerState?>(null) }
             var activeWebView by remember { mutableStateOf<ActiveWebViewState?>(null) }
-            var pendingStatusCb: ((String) -> Unit)? = remember { null }
+            var pendingStatusCb by remember { mutableStateOf<((String) -> Unit)?>(null) }
 
             val jarPicker = rememberLauncherForActivityResult(
                 ActivityResultContracts.OpenMultipleDocuments()
@@ -130,6 +130,11 @@ class MainActivity : ComponentActivity() {
                     InAppWebViewScreen(
                         title = w.title,
                         initialUrl = w.url,
+                        onCookiesCaptured = { host, cookie ->
+                            runCatching {
+                                android.webkit.CookieManager.getInstance().flush()
+                            }
+                        },
                         onPlayCapturedStream = { streamUrl, hdrs ->
                             activePlayer = ActivePlayerState(w.title, streamUrl, hdrs)
                         },

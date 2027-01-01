@@ -8,7 +8,9 @@ data class ExplorerItemData(
     val subtitle: String = "",
     val url: String = "",
     val posterUrl: String? = null,
-    val mediaTypeHint: String = ""
+    val mediaTypeHint: String = "",
+    val rating: Float? = null,
+    val description: String = ""
 )
 
 data class MediaDetailUnit(
@@ -23,6 +25,9 @@ data class MediaDetailData(
     val summary: String = "",
     val author: String = "",
     val status: String = "",
+    val posterUrl: String? = null,
+    val genres: List<String> = emptyList(),
+    val rating: Float? = null,
     val units: List<MediaDetailUnit> = emptyList(),
     val note: String? = null
 )

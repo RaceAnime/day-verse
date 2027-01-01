@@ -121,6 +121,7 @@ data class MediaItem(
     val status: String = "Unknown",
     val summary: String = "",
     val genres: List<String> = emptyList(),
+    val rating: Float? = null,
     val url: String = "",
     val inLibrary: Boolean = false,
     val category: String = "Default",
@@ -154,6 +155,12 @@ data class HistoryEntry(
     val mediaType: MediaType,
     val unitTitle: String,
     val sourceName: String,
+    val sourceId: String = "",
+    val mediaUrl: String = "",
+    val unitUrl: String = "",
+    val coverUrl: String? = null,
+    val progressMs: Long = 0L,
+    val durationMs: Long = 0L,
     val visitedAt: Long
 )
 
@@ -163,10 +170,14 @@ data class DownloadTask(
     val mediaTitle: String,
     val unitTitle: String,
     val mediaType: MediaType,
+    val url: String = "",
+    val sourceId: String = "",
+    val coverUrl: String? = null,
     val status: DownloadStatus = DownloadStatus.QUEUED,
     val progress: Float = 0f,
     val outputPath: String = "",
-    val error: String? = null
+    val error: String? = null,
+    val createdAt: Long = 0L
 )
 
 @Serializable
@@ -230,6 +241,7 @@ data class TrackerConfig(
 
 @Serializable
 enum class ThemePalette(val label: String) {
+    ROSE("Terracotta Rose"),
     OBSIDIAN("Obsidian Midnight"),
     OCEAN("Ocean Slate"),
     VIOLET("Deep Violet"),
@@ -262,19 +274,22 @@ enum class MangaReadMode(val label: String) {
 
 @Serializable
 data class AppSettings(
-    val palette: ThemePalette = ThemePalette.OCEAN,
-    val glassMode: GlassMode = GlassMode.ON,
+    val palette: ThemePalette = ThemePalette.ROSE,
+    val glassMode: GlassMode = GlassMode.REDUCED,
     val novelTheme: NovelTheme = NovelTheme.DARK,
     val novelFontSize: Int = 17,
-    val novelLineHeight: Float = 1.6f,
+    val novelLineHeight: Float = 1.65f,
     val novelMarginDp: Int = 20,
     val mangaReadMode: MangaReadMode = MangaReadMode.WEBTOON,
     val cropBorders: Boolean = true,
     val volumeKeyPaging: Boolean = true,
     val autoCheckUpdates: Boolean = true,
+    val autoExtensionsEnabled: Boolean = false,
+    val showNsfwSources: Boolean = false,
     val wifiOnlyDownloads: Boolean = true,
     val parallelDownloads: Int = 3,
     val downloadDir: String = "",
+    val preferredQuality: String = "1080p",
     val activeLanguages: List<String> = listOf("en", "all"),
     val shortCodeResolverUrl: String = "https://cutt.ly/"
 )
@@ -287,6 +302,7 @@ data class DayVerseState(
     val categories: List<String> = listOf("Default", "Favorites", "Reading", "Watching", "Completed"),
     val history: List<HistoryEntry> = emptyList(),
     val downloads: List<DownloadTask> = emptyList(),
+    val recentSearches: List<String> = emptyList(),
     val mediaServers: List<MediaServerConfig> = emptyList(),
     val debridServices: List<DebridConfig> = listOf(
         DebridConfig("rd", "Real-Debrid"),

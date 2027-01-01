@@ -33,23 +33,36 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.CollectionsBookmark
+import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Extension
-import androidx.compose.material.icons.rounded.OpenInBrowser
-import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.LiveTv
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Spa
+import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
@@ -59,8 +72,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -79,10 +92,13 @@ import androidx.compose.ui.unit.sp
 import com.raceanime.dayverse.core.data.DayVerseStore
 import com.raceanime.dayverse.core.model.AppSettings
 import com.raceanime.dayverse.core.model.DayVerseState
+import com.raceanime.dayverse.core.model.DebridConfig
 import com.raceanime.dayverse.core.model.EngineKind
 import com.raceanime.dayverse.core.model.ExtensionItem
 import com.raceanime.dayverse.core.model.ExtensionRepo
 import com.raceanime.dayverse.core.model.GlassMode
+import com.raceanime.dayverse.core.model.IptvPlaylist
+import com.raceanime.dayverse.core.model.MangaReadMode
 import com.raceanime.dayverse.core.model.MediaServerConfig
 import com.raceanime.dayverse.core.model.MediaType
 import com.raceanime.dayverse.core.model.NovelTheme
@@ -95,7 +111,19 @@ import com.raceanime.dayverse.extensions.RepoFetcher
 import com.raceanime.dayverse.extensions.RepoUrlNormalizer
 import com.raceanime.dayverse.ui.components.GlassCard
 import com.raceanime.dayverse.ui.components.GlassPill
+import com.raceanime.dayverse.ui.components.MenuRowItem
+import com.raceanime.dayverse.ui.components.ScallopedIconBadge
+import com.raceanime.dayverse.ui.components.SegmentedPillBar
+import com.raceanime.dayverse.ui.components.StatCounterBox
 import com.raceanime.dayverse.ui.components.SupportBadge
+import com.raceanime.dayverse.ui.screens.GlobalSearchScreen
+import com.raceanime.dayverse.ui.screens.HomeScreen
+import com.raceanime.dayverse.ui.screens.IptvPlayerScreen
+import com.raceanime.dayverse.ui.screens.MangaAndNovelsHubScreen
+import com.raceanime.dayverse.ui.screens.MangaReaderScreen
+import com.raceanime.dayverse.ui.screens.MyStuffScreen
+import com.raceanime.dayverse.ui.screens.NovelReaderScreen
+import com.raceanime.dayverse.ui.screens.ScheduleScreen
 import com.raceanime.dayverse.ui.theme.DayVerseTheme
 import com.raceanime.dayverse.ui.theme.LocalDayVerseTokens
 import kotlinx.coroutines.Dispatchers
@@ -104,21 +132,28 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 enum class DvTab(val label: String, val icon: ImageVector) {
-    DISCOVER("Discover", Icons.Rounded.AutoAwesome),
-    LIBRARY("Library", Icons.Rounded.CollectionsBookmark),
-    BROWSE("Sources", Icons.Rounded.Explore),
+    HOME("Home", Icons.Rounded.Home),
+    SCHEDULE("Schedule", Icons.Rounded.CalendarMonth),
+    SEARCH("Search", Icons.Rounded.Search),
+    MY_STUFF("My Stuff", Icons.Rounded.VideoLibrary),
+    MANGA("Manga", Icons.Rounded.AutoStories),
     EXTENSIONS("Extensions", Icons.Rounded.Extension),
-    DOWNLOADS("Queue", Icons.Rounded.Download),
     SETTINGS("Settings", Icons.Rounded.Settings)
 }
 
 private enum class ExtSubTab(val label: String) {
     MANAGE("Manage"),
     REPOS("Repos"),
-    AVAILABLE("Available"),
+    AVAILABLE("Avail"),
     INSTALLED("Installed"),
     CLONE("Clone")
 }
+
+private data class ActiveMangaState(
+    val mangaTitle: String,
+    val chapterTitle: String,
+    val pages: List<String>
+)
 
 @Composable
 fun DayVerseApp(
@@ -133,15 +168,21 @@ fun DayVerseApp(
     onOpenExternal: ((String) -> Unit)? = null
 ) {
     var state by remember { mutableStateOf(store.load()) }
-    var tab by remember { mutableStateOf(DvTab.EXTENSIONS) }
+    var tab by remember { mutableStateOf(DvTab.HOME) }
     var statusBanner by remember { mutableStateOf<String?>(null) }
     var bannerIsError by remember { mutableStateOf(false) }
+
+    // Fullscreen overlays
     var novelChapterIdx by remember { mutableIntStateOf(0) }
     var showNovelReader by remember { mutableStateOf(false) }
     var realNovelTitle by remember { mutableStateOf<String?>(null) }
     var realChapterTitle by remember { mutableStateOf<String?>(null) }
     var realChapterText by remember { mutableStateOf<String?>(null) }
+    var activeManga by remember { mutableStateOf<ActiveMangaState?>(null) }
     var activeExplorerSource by remember { mutableStateOf<ExtensionItem?>(null) }
+    var activeScraperRule by remember { mutableStateOf<ScraperRule?>(null) }
+    var activeIptvPlaylist by remember { mutableStateOf<IptvPlaylist?>(null) }
+
     val installingProgress = remember { mutableStateMapOf<String, String>() }
 
     val scope = rememberCoroutineScope()
@@ -169,16 +210,32 @@ fun DayVerseApp(
         ) {
             val wide = maxWidth >= 760.dp
 
-            // Full-screen overlays (reader / in-app Source Explorer)
+            // --- Fullscreen overlays ---
+            activeManga?.let { mg ->
+                MangaReaderScreen(
+                    mangaTitle = mg.mangaTitle,
+                    chapterTitle = mg.chapterTitle,
+                    pages = mg.pages,
+                    readMode = state.settings.mangaReadMode,
+                    http = http,
+                    onChangeReadMode = { mode -> updateState { it.copy(settings = it.settings.copy(mangaReadMode = mode)) } },
+                    onClose = { activeManga = null }
+                )
+                return@BoxWithConstraints
+            }
+
             if (showNovelReader) {
-                NovelReaderPreview(
+                NovelReaderScreen(
                     chapterIdx = novelChapterIdx,
                     customTitle = realNovelTitle,
                     customChapterTitle = realChapterTitle,
                     customBody = realChapterText,
                     theme = state.settings.novelTheme,
                     fontSize = state.settings.novelFontSize,
+                    lineHeight = state.settings.novelLineHeight,
+                    marginDp = state.settings.novelMarginDp,
                     onChangeTheme = { nt -> updateState { it.copy(settings = it.settings.copy(novelTheme = nt)) } },
+                    onChangeFontSize = { fs -> updateState { it.copy(settings = it.settings.copy(novelFontSize = fs)) } },
                     onPrev = { if (novelChapterIdx > 0) novelChapterIdx-- },
                     onNext = { novelChapterIdx++ },
                     onClose = {
@@ -189,13 +246,52 @@ fun DayVerseApp(
                 return@BoxWithConstraints
             }
 
+            activeIptvPlaylist?.let { pl ->
+                IptvPlayerScreen(
+                    playlist = pl,
+                    http = http,
+                    onPlayStream = { url, title, hdrs -> onPlayVideo?.invoke(url, title, hdrs) },
+                    onChannelCountUpdated = { count ->
+                        updateState { cur ->
+                            cur.copy(iptvPlaylists = cur.iptvPlaylists.map { if (it.id == pl.id) it.copy(channelCount = count) else it })
+                        }
+                    },
+                    onBack = { activeIptvPlaylist = null }
+                )
+                return@BoxWithConstraints
+            }
+
             activeExplorerSource?.let { src ->
                 SourceExplorerScreen(
                     source = src,
+                    scraperRule = activeScraperRule,
                     http = http,
                     jsRuntime = jsRuntime,
                     sourceBridge = sourceBridge,
-                    onBack = { activeExplorerSource = null },
+                    isInLibrary = { id -> state.library.any { it.id == id } },
+                    onToggleLibrary = { item ->
+                        updateState { cur ->
+                            val exists = cur.library.any { it.id == item.id }
+                            if (exists) {
+                                showInfo("Removed '${item.title}' from Library")
+                                cur.copy(library = cur.library.filterNot { it.id == item.id })
+                            } else {
+                                showInfo("Saved '${item.title}' to Library")
+                                cur.copy(library = listOf(item.copy(inLibrary = true)) + cur.library)
+                            }
+                        }
+                    },
+                    onRecordHistory = { entry ->
+                        updateState { cur ->
+                            val filtered = cur.history.filterNot { it.mediaId == entry.mediaId }
+                            cur.copy(history = (listOf(entry) + filtered).take(60))
+                        }
+                    },
+                    onQueueDownload = { task ->
+                        updateState { cur -> cur.copy(downloads = listOf(task) + cur.downloads) }
+                        showInfo("Queued '${task.unitTitle}' for download")
+                    },
+                    onBack = { activeExplorerSource = null; activeScraperRule = null },
                     onOpenInAppWebView = onOpenInAppWebView,
                     onPlayVideo = onPlayVideo,
                     onOpenNovelContent = { novelT, chT, body ->
@@ -204,26 +300,31 @@ fun DayVerseApp(
                         realChapterText = body
                         showNovelReader = true
                     },
+                    onOpenMangaPages = { mt, ct, pages ->
+                        activeManga = ActiveMangaState(mt, ct, pages)
+                    },
                     onOpenExternal = onOpenExternal
                 )
                 return@BoxWithConstraints
             }
 
+            // --- Main Shell ---
             Row(modifier = Modifier.fillMaxSize()) {
                 if (wide) {
+                    // Tablet / Desktop expressive navigation rail
                     Column(
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
                             .fillMaxHeight()
-                            .width(92.dp)
+                            .width(88.dp)
                             .padding(start = 10.dp, top = 10.dp, bottom = 10.dp, end = 6.dp)
-                            .clip(RoundedCornerShape(24.dp))
-                            .background(t.glassFill)
-                            .border(1.dp, t.glassBorder, RoundedCornerShape(24.dp))
+                            .clip(RoundedCornerShape(26.dp))
+                            .background(t.cardBg)
+                            .border(1.dp, t.glassBorder, RoundedCornerShape(26.dp))
                             .padding(vertical = 14.dp)
                     ) {
-                        Text("DV", fontWeight = FontWeight.Black, fontSize = 18.sp, color = t.accent)
+                        ScallopedIconBadge(Icons.Rounded.AutoAwesome, size = 40.dp, iconSize = 18.dp)
                         Spacer(Modifier.height(6.dp))
                         DvTab.entries.forEach { item ->
                             val sel = tab == item
@@ -231,22 +332,22 @@ fun DayVerseApp(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(14.dp))
-                                    .background(if (sel) t.accentSoft else Color.Transparent)
+                                    .background(if (sel) t.pillActiveBg else Color.Transparent)
                                     .clickable { tab = item }
-                                    .padding(horizontal = 8.dp, vertical = 10.dp)
+                                    .padding(horizontal = 8.dp, vertical = 9.dp)
                             ) {
-                                Icon(item.icon, item.label, tint = if (sel) t.accent else t.textMuted, modifier = Modifier.size(22.dp))
-                                Text(item.label, fontSize = 10.sp, color = if (sel) t.accent else t.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Icon(item.icon, item.label, tint = if (sel) t.pillActiveFg else t.textMuted, modifier = Modifier.size(20.dp))
+                                Text(item.label, fontSize = 9.sp, color = if (sel) t.pillActiveFg else t.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
                 }
 
                 Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    // Edge-to-edge safe top banner (below status bar!)
+                    // Safe top status banner
                     statusBanner?.let { msg ->
-                        val bgCol = if (bannerIsError) t.danger.copy(alpha = 0.16f) else t.accentSoft
-                        val fgCol = if (bannerIsError) t.danger else t.accent
+                        val bgCol = if (bannerIsError) t.danger.copy(alpha = 0.16f) else t.pillActiveBg.copy(alpha = 0.85f)
+                        val fgCol = if (bannerIsError) t.danger else t.pillActiveFg
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -255,41 +356,105 @@ fun DayVerseApp(
                                 .padding(horizontal = 12.dp, vertical = 6.dp)
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(bgCol)
-                                .border(1.dp, fgCol.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                                .border(1.dp, fgCol.copy(alpha = 0.30f), RoundedCornerShape(14.dp))
                                 .padding(horizontal = 12.dp, vertical = 8.dp)
                         ) {
                             Text(msg, fontSize = 12.sp, color = fgCol, modifier = Modifier.weight(1f), maxLines = 3, overflow = TextOverflow.Ellipsis)
-                            IconButton(onClick = { statusBanner = null }, modifier = Modifier.size(28.dp)) {
+                            IconButton(onClick = { statusBanner = null }, modifier = Modifier.size(26.dp)) {
                                 Icon(Icons.Rounded.Close, "Dismiss", tint = fgCol, modifier = Modifier.size(16.dp))
                             }
                         }
                     }
 
-                    // Clean non-overlapping tab container with clipToBounds
+                    // Active tab content
                     Box(modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
                         AnimatedContent(
                             targetState = tab,
                             transitionSpec = { fadeIn() togetherWith fadeOut() },
-                            modifier = Modifier.fillMaxSize().background(Color.Transparent)
+                            modifier = Modifier.fillMaxSize()
                         ) { active ->
                             when (active) {
-                                DvTab.DISCOVER -> DiscoverScreen(
+                                DvTab.HOME -> HomeScreen(
                                     state = state,
-                                    onOpenReader = { showNovelReader = true },
+                                    http = http,
+                                    jsRuntime = jsRuntime,
+                                    sourceBridge = sourceBridge,
+                                    onOpenSource = { src -> activeScraperRule = null; activeExplorerSource = src },
+                                    onOpenReaderDemo = { showNovelReader = true },
                                     onGoExtensions = { tab = DvTab.EXTENSIONS },
-                                    onGoSources = { tab = DvTab.BROWSE }
+                                    onGoSearch = { tab = DvTab.SEARCH },
+                                    onGoManga = { tab = DvTab.MANGA },
+                                    onDismissHistory = { id -> updateState { it.copy(history = it.history.filterNot { h -> h.id == id }) } },
+                                    onOpenHistory = { h ->
+                                        val src = state.extensions.firstOrNull { it.id == h.sourceId }
+                                        if (src != null) { activeScraperRule = null; activeExplorerSource = src }
+                                        else tab = DvTab.MY_STUFF
+                                    },
+                                    onOpenLibraryItem = { m ->
+                                        val src = state.extensions.firstOrNull { it.id == m.sourceId }
+                                        if (src != null) { activeScraperRule = null; activeExplorerSource = src }
+                                        else tab = DvTab.MY_STUFF
+                                    }
                                 )
-                                DvTab.LIBRARY -> LibraryScreen(
+
+                                DvTab.SCHEDULE -> ScheduleScreen(
                                     state = state,
-                                    onOpenReader = { showNovelReader = true }
+                                    http = http,
+                                    onOpenLibraryItem = { m ->
+                                        state.extensions.firstOrNull { it.id == m.sourceId }?.let { activeExplorerSource = it }
+                                    },
+                                    onGoExtensions = { tab = DvTab.EXTENSIONS }
                                 )
-                                DvTab.BROWSE -> SourcesScreen(
+
+                                DvTab.SEARCH -> GlobalSearchScreen(
                                     state = state,
-                                    isDesktop = isDesktop,
-                                    onOpenSource = { src -> activeExplorerSource = src },
-                                    onTogglePin = { id -> updateState { store.togglePin(it, id) } },
-                                    onOpenExternal = onOpenExternal
+                                    http = http,
+                                    jsRuntime = jsRuntime,
+                                    sourceBridge = sourceBridge,
+                                    onAddRecentSearch = { q ->
+                                        updateState { cur -> cur.copy(recentSearches = (listOf(q) + cur.recentSearches.filterNot { it.equals(q, true) }).take(15)) }
+                                    },
+                                    onClearRecentSearches = { updateState { it.copy(recentSearches = emptyList()) } },
+                                    onOpenSource = { src -> activeScraperRule = null; activeExplorerSource = src },
+                                    onOpenLibraryItem = { m ->
+                                        state.extensions.firstOrNull { it.id == m.sourceId }?.let { activeExplorerSource = it }
+                                    }
                                 )
+
+                                DvTab.MY_STUFF -> MyStuffScreen(
+                                    state = state,
+                                    http = http,
+                                    onGoBrowse = { tab = DvTab.HOME },
+                                    onGoManga = { tab = DvTab.MANGA },
+                                    onOpenLibraryItem = { m ->
+                                        val src = state.extensions.firstOrNull { it.id == m.sourceId }
+                                        if (src != null) { activeScraperRule = null; activeExplorerSource = src }
+                                        else showInfo("Install '${m.sourceName}' to open live updates")
+                                    },
+                                    onRemoveLibraryItem = { id -> updateState { it.copy(library = it.library.filterNot { m -> m.id == id }) } },
+                                    onOpenHistory = { h ->
+                                        val src = state.extensions.firstOrNull { it.id == h.sourceId }
+                                        if (src != null) { activeScraperRule = null; activeExplorerSource = src }
+                                    },
+                                    onDeleteHistory = { id -> updateState { it.copy(history = it.history.filterNot { h -> h.id == id }) } },
+                                    onClearHistory = { updateState { it.copy(history = emptyList()) } },
+                                    onDeleteDownload = { id -> updateState { it.copy(downloads = it.downloads.filterNot { d -> d.id == id }) } },
+                                    onUpdateTracker = { updated ->
+                                        updateState { cur ->
+                                            cur.copy(trackers = cur.trackers.map { if (it.service == updated.service) updated else it })
+                                        }
+                                        showInfo("Updated ${updated.service} tracker")
+                                    }
+                                )
+
+                                DvTab.MANGA -> MangaAndNovelsHubScreen(
+                                    state = state,
+                                    http = http,
+                                    onOpenSource = { src -> activeScraperRule = null; activeExplorerSource = src },
+                                    onOpenNovelDemo = { showNovelReader = true },
+                                    onGoExtensions = { tab = DvTab.EXTENSIONS }
+                                )
+
                                 DvTab.EXTENSIONS -> ExtensionsHubScreen(
                                     state = state,
                                     isDesktop = isDesktop,
@@ -317,7 +482,7 @@ fun DayVerseApp(
                                             }.getOrElse { err ->
                                                 com.raceanime.dayverse.extensions.RepoFetchResult(
                                                     emptyList(),
-                                                    error = "Unexpected fetch error: ${err.message}",
+                                                    error = "Fetch error: ${err.message}",
                                                     debugLog = err.stackTraceToString().take(800)
                                                 )
                                             }
@@ -344,7 +509,7 @@ fun DayVerseApp(
                                                 cur.copy(repos = updatedRepos, extensions = byId.values.toList())
                                             }
                                             if (res.error != null) showErr("${repo.name}: ${res.error}")
-                                            else showInfo("Fetched ${res.extensions.size} available extension(s) from ${repo.name}")
+                                            else showInfo("Fetched ${res.extensions.size} extension(s) from ${repo.name}")
                                         }
                                     },
                                     onRefreshRepo = { repo ->
@@ -355,11 +520,7 @@ fun DayVerseApp(
                                                     repoFetcher.fetchRepo(repo, state.settings.shortCodeResolverUrl)
                                                 }
                                             }.getOrElse { err ->
-                                                com.raceanime.dayverse.extensions.RepoFetchResult(
-                                                    emptyList(),
-                                                    error = "Unexpected refresh error: ${err.message}",
-                                                    debugLog = err.stackTraceToString().take(800)
-                                                )
+                                                com.raceanime.dayverse.extensions.RepoFetchResult(emptyList(), error = err.message)
                                             }
                                             updateState { cur ->
                                                 val updatedRepos = cur.repos.map {
@@ -398,31 +559,23 @@ fun DayVerseApp(
                                     },
                                     onInstallExtension = { ext ->
                                         if (installingProgress.containsKey(ext.id)) return@ExtensionsHubScreen
-                                        installingProgress[ext.id] = "Starting…"
+                                        installingProgress[ext.id] = "0%"
                                         scope.launch {
                                             val res = runCatching {
                                                 withContext(Dispatchers.IO) {
                                                     installer.install(ext) { done, total ->
-                                                        val label = if (total > 0) "${(done * 100 / total)}%" else ExtensionInstaller.formatBytes(done)
-                                                        installingProgress[ext.id] = label
+                                                        installingProgress[ext.id] = if (total > 0) "${(done * 100 / total)}%" else ExtensionInstaller.formatBytes(done)
                                                     }
                                                 }
                                             }.getOrElse { err ->
-                                                com.raceanime.dayverse.extensions.ExtensionInstallResult(
-                                                    ok = false,
-                                                    error = err.message ?: err::class.simpleName ?: "Install crash prevented"
-                                                )
+                                                com.raceanime.dayverse.extensions.ExtensionInstallResult(ok = false, error = err.message)
                                             }
                                             installingProgress.remove(ext.id)
-                                            val installedItem = res.item
-                                            if (res.ok && installedItem != null) {
-                                                updateState { cur ->
-                                                    cur.copy(extensions = cur.extensions.map { if (it.id == ext.id) installedItem else it })
-                                                }
+                                            val item = res.item
+                                            if (res.ok && item != null) {
+                                                updateState { cur -> cur.copy(extensions = cur.extensions.map { if (it.id == ext.id) item else it }) }
                                                 showInfo("Installed ${ext.name} (${ExtensionInstaller.formatBytes(res.bytes)})")
-                                            } else {
-                                                showErr("Install failed (${ext.name}): ${res.error}")
-                                            }
+                                            } else showErr("Install failed (${ext.name}): ${res.error}")
                                         }
                                     },
                                     onUninstallExtension = { ext ->
@@ -433,34 +586,50 @@ fun DayVerseApp(
                                         }
                                         showInfo("Uninstalled ${ext.name}")
                                     },
-                                    onToggleEnable = { extId ->
-                                        updateState { cur ->
-                                            cur.copy(extensions = cur.extensions.map { if (it.id == extId) it.copy(enabled = !it.enabled) else it })
-                                        }
+                                    onToggleEnable = { id ->
+                                        updateState { cur -> cur.copy(extensions = cur.extensions.map { if (it.id == id) it.copy(enabled = !it.enabled) else it }) }
                                     },
+                                    onOpenSource = { src -> activeScraperRule = null; activeExplorerSource = src },
                                     onImportLocalJar = {
                                         if (onPickLocalJar != null) {
-                                            runCatching {
-                                                onPickLocalJar { msg ->
-                                                    state = store.load()
-                                                    showInfo(msg)
-                                                }
-                                            }.onFailure { showErr("JAR picker error: ${it.message}") }
-                                        } else {
-                                            showErr("File picker unavailable on this target.")
-                                        }
+                                            onPickLocalJar { msg -> state = store.load(); showInfo(msg) }
+                                        } else showErr("File picker unavailable on this target.")
                                     },
                                     onTestJsRuntime = {
                                         scope.launch {
-                                            val res = runCatching {
-                                                withContext(Dispatchers.Default) { jsRuntime.verifyExportUnwrap() }
-                                            }.getOrElse { com.raceanime.dayverse.extensions.JsRunResult(false, error = it.message) }
+                                            val res = withContext(Dispatchers.Default) { jsRuntime.verifyExportUnwrap() }
                                             if (res.ok) showInfo("LNReader JS Runtime OK: ${res.value}")
                                             else showErr("JS Runtime error: ${res.error}")
                                         }
                                     },
-                                    onAddServer = { srv -> updateState { it.copy(mediaServers = it.mediaServers + srv) } },
-                                    onAddScraper = { sc -> updateState { it.copy(scrapers = it.scrapers + sc) } },
+                                    onUpdateSettings = { fn -> updateState { it.copy(settings = fn(it.settings)) } },
+                                    onAddServer = { srv -> updateState { it.copy(mediaServers = it.mediaServers + srv) }; showInfo("Added server ${srv.name}") },
+                                    onDeleteServer = { id -> updateState { it.copy(mediaServers = it.mediaServers.filterNot { s -> s.id == id }) } },
+                                    onUpdateDebrid = { cfg ->
+                                        updateState { cur -> cur.copy(debridServices = cur.debridServices.map { if (it.id == cfg.id) cfg else it }) }
+                                        showInfo("Saved ${cfg.provider}")
+                                    },
+                                    onAddIptv = { pl -> updateState { it.copy(iptvPlaylists = it.iptvPlaylists + pl) }; showInfo("Added IPTV playlist ${pl.name}") },
+                                    onDeleteIptv = { id -> updateState { it.copy(iptvPlaylists = it.iptvPlaylists.filterNot { p -> p.id == id }) } },
+                                    onOpenIptv = { pl -> activeIptvPlaylist = pl },
+                                    onAddScraper = { sc ->
+                                        updateState { it.copy(scrapers = it.scrapers + sc) }
+                                        showInfo("Added universal scraper: ${sc.name}")
+                                    },
+                                    onDeleteScraper = { id -> updateState { it.copy(scrapers = it.scrapers.filterNot { s -> s.id == id }) } },
+                                    onOpenScraper = { sc ->
+                                        activeScraperRule = sc
+                                        activeExplorerSource = ExtensionItem(
+                                            id = "scraper_${sc.id}",
+                                            name = sc.name,
+                                            version = "1.0",
+                                            lang = "all",
+                                            engine = EngineKind.SCRAPER,
+                                            baseUrl = sc.baseUrl,
+                                            installed = true,
+                                            enabled = true
+                                        )
+                                    },
                                     onAddWebsite = { name, url ->
                                         val item = ExtensionItem(
                                             id = "web_${System.currentTimeMillis()}",
@@ -472,15 +641,15 @@ fun DayVerseApp(
                                             installed = true,
                                             enabled = true,
                                             trusted = true,
-                                            notes = "Direct website source"
+                                            notes = "WebView site source"
                                         )
                                         updateState { store.upsertExtension(it, item) }
-                                        showInfo("Added website source: $name")
+                                        showInfo("Added WebView site: $name")
                                     },
+                                    onOpenWebView = { url, title -> onOpenInAppWebView?.invoke(url, title) },
                                     onExportRepoPack = {
-                                        val json = store.exportRepoPack(state.repos)
-                                        onExportText?.invoke("dayverse-repos.json", json)
-                                        showInfo("Exported ${state.repos.size} repo(s) pack")
+                                        onExportText?.invoke("dayverse-repos.json", store.exportRepoPack(state.repos))
+                                        showInfo("Exported ${state.repos.size} repo(s)")
                                     },
                                     onImportRepoPack = { raw ->
                                         store.importRepoPack(state.repos, raw).onSuccess { merged ->
@@ -489,13 +658,12 @@ fun DayVerseApp(
                                         }.onFailure { showErr("Invalid repo pack JSON: ${it.message}") }
                                     }
                                 )
-                                DvTab.DOWNLOADS -> DownloadsAndHistoryScreen(state)
+
                                 DvTab.SETTINGS -> SettingsScreen(
                                     state = state,
                                     onUpdateSettings = { fn -> updateState { it.copy(settings = fn(it.settings)) } },
                                     onExportBackup = { includeJars ->
-                                        val payload = store.exportBackup(state, includeLocalJars = includeJars)
-                                        onExportText?.invoke("dayverse-backup.dvbackup", payload)
+                                        onExportText?.invoke("dayverse-backup.dvbackup", store.exportBackup(state, includeJars))
                                         showInfo("Backup exported (*.dvbackup)")
                                     },
                                     onImportBackup = { raw ->
@@ -503,36 +671,60 @@ fun DayVerseApp(
                                             updateState { restored }
                                             showInfo("Backup restored cleanly!")
                                         }.onFailure { showErr("Backup import failed: ${it.message}") }
+                                    },
+                                    onClearHistory = {
+                                        updateState { it.copy(history = emptyList()) }
+                                        showInfo("Cleared watch & read history")
                                     }
                                 )
                             }
                         }
                     }
 
+                    // --- Floating Expressive Pill Bottom Navigation Bar (matching screenshots 1-5!) ---
                     if (!wide) {
-                        Row(
-                            horizontalArrangement = Arrangement.SpaceEvenly,
-                            verticalAlignment = Alignment.CenterVertically,
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 10.dp, vertical = 8.dp)
-                                .clip(RoundedCornerShape(28.dp))
-                                .background(t.glassFill)
-                                .border(1.dp, t.glassBorder, RoundedCornerShape(28.dp))
-                                .padding(vertical = 8.dp)
                         ) {
-                            DvTab.entries.forEach { item ->
-                                val sel = tab == item
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .background(if (sel) t.accentSoft else Color.Transparent)
-                                        .clickable { tab = item }
-                                        .padding(horizontal = 8.dp, vertical = 6.dp)
-                                ) {
-                                    Icon(item.icon, item.label, tint = if (sel) t.accent else t.textMuted, modifier = Modifier.size(20.dp))
-                                    Text(item.label, fontSize = 9.sp, color = if (sel) t.accent else t.textMuted, maxLines = 1)
+                            Row(
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(32.dp))
+                                    .background(t.cardBg.copy(alpha = 0.96f))
+                                    .border(1.dp, t.glassBorder, RoundedCornerShape(32.dp))
+                                    .padding(horizontal = 6.dp, vertical = 6.dp)
+                            ) {
+                                DvTab.entries.forEach { item ->
+                                    val sel = tab == item
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(50))
+                                            .background(if (sel) t.pillActiveBg else Color.Transparent)
+                                            .clickable { tab = item }
+                                            .padding(horizontal = if (sel) 13.dp else 9.dp, vertical = 9.dp)
+                                    ) {
+                                        Icon(
+                                            item.icon,
+                                            item.label,
+                                            tint = if (sel) t.pillActiveFg else t.textMuted,
+                                            modifier = Modifier.size(19.dp)
+                                        )
+                                        if (sel) {
+                                            Text(
+                                                item.label,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = t.pillActiveFg,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -543,137 +735,20 @@ fun DayVerseApp(
     }
 }
 
-@Composable
-private fun DiscoverScreen(
-    state: DayVerseState,
-    onOpenReader: () -> Unit,
-    onGoExtensions: () -> Unit,
-    onGoSources: () -> Unit
-) {
-    val t = LocalDayVerseTokens.current
-    val pinned = state.extensions.filter { it.installed && it.enabled && it.pinned }
-    Column(
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)
-    ) {
-        Text("Day Verse", fontSize = 24.sp, fontWeight = FontWeight.Black, color = t.textPrimary, maxLines = 1)
-        Text("Unified Manga · Anime · Novels · Addons · Local JAR", fontSize = 12.sp, color = t.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-            GlassPill("Extensions (${state.extensions.count { it.installed }})", false, onClick = onGoExtensions)
-            GlassPill("Sources (${pinned.size} pinned)", false, onClick = onGoSources)
-            GlassPill("Reader Demo", true, onClick = onOpenReader)
-        }
-
-        GlassCard(modifier = Modifier.fillMaxWidth()) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Real Repo Parsing & Honest Status", fontWeight = FontWeight.Bold, color = t.textPrimary)
-                Text(
-                    "Verified parsers: CloudStream (repo.json → pluginLists), SkyStream (mega_repo → repos → pluginLists), Tachiyomi/Mihon & Aniyomi (index.min.json), LNReader (plugins.json), and Stremio (manifest.json). Unimplemented adapters are clearly marked Parser Pending.",
-                    fontSize = 12.sp,
-                    color = t.textMuted
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun LibraryScreen(state: DayVerseState, onOpenReader: () -> Unit) {
-    val t = LocalDayVerseTokens.current
-    var filter by remember { mutableStateOf<MediaType?>(null) }
-    val items = state.library.filter { filter == null || it.mediaType == filter }.distinctBy { it.id }
-    Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Library (${items.size})", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = t.textPrimary)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-            GlassPill("All", filter == null) { filter = null }
-            MediaType.entries.forEach { mt -> GlassPill(mt.label, filter == mt) { filter = mt } }
-        }
-        if (items.isEmpty()) {
-            GlassCard(modifier = Modifier.fillMaxWidth(), onClick = onOpenReader) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Your library is empty", fontWeight = FontWeight.Bold, color = t.textPrimary)
-                    Text("Install extensions from Extensions → Available, or tap here to test the flicker-free Novel Reader.", fontSize = 12.sp, color = t.textMuted)
-                }
-            }
-        } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(items, key = { it.id }) { m ->
-                    GlassCard(modifier = Modifier.fillMaxWidth()) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(m.title, fontWeight = FontWeight.SemiBold, color = t.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text("${m.mediaType.label} · ${m.sourceName}", fontSize = 11.sp, color = t.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            SupportBadge("${m.unreadCount} unread", t.accent)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SourcesScreen(
-    state: DayVerseState,
-    isDesktop: Boolean,
-    onOpenSource: (ExtensionItem) -> Unit,
-    onTogglePin: (String) -> Unit,
-    onOpenExternal: ((String) -> Unit)?
-) {
-    val t = LocalDayVerseTokens.current
-    var query by remember { mutableStateOf("") }
-    var scopeFilter by remember { mutableStateOf<MediaType?>(null) }
-    val installed = state.extensions
-        .filter { it.installed && it.enabled }
-        .filter { scopeFilter == null || it.engine.mediaType == scopeFilter }
-        .filter { query.isBlank() || it.name.contains(query, true) || it.engine.displayName.contains(query, true) }
-        .distinctBy { it.id }
-
-    Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Browse Sources", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = t.textPrimary)
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            placeholder = { Text("Search installed sources…") },
-            leadingIcon = { Icon(Icons.Rounded.Search, null) },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-            GlassPill("All", scopeFilter == null) { scopeFilter = null }
-            MediaType.entries.forEach { mt -> GlassPill(mt.label, scopeFilter == mt) { scopeFilter = mt } }
-        }
-        if (installed.isEmpty()) {
-            GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Text("No installed sources yet. Download an extension in Extensions → Available (0 Installed until verified on disk).", fontSize = 12.sp, color = t.textMuted)
-            }
-        } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(installed.sortedByDescending { it.pinned }, key = { it.id }) { ext ->
-                    val sup = if (isDesktop) ext.engine.desktopSupport else ext.engine.androidSupport
-                    GlassCard(modifier = Modifier.fillMaxWidth(), onClick = { onOpenSource(ext) }) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(ext.name, fontWeight = FontWeight.SemiBold, color = t.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text("${ext.engine.displayName} · ${ext.lang.uppercase()} · v${ext.version}", fontSize = 11.sp, color = t.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            SupportBadge(sup.badge, t.accent)
-                            if (ext.baseUrl.startsWith("http") && onOpenExternal != null) {
-                                IconButton(onClick = { onOpenExternal(ext.baseUrl) }, modifier = Modifier.size(34.dp)) {
-                                    Icon(Icons.Rounded.OpenInBrowser, "Open external", tint = t.textMuted, modifier = Modifier.size(18.dp))
-                                }
-                            }
-                            IconButton(onClick = { onTogglePin(ext.id) }, modifier = Modifier.size(34.dp)) {
-                                Icon(Icons.Rounded.PushPin, "Pin", tint = if (ext.pinned) t.accent else t.textMuted, modifier = Modifier.size(18.dp))
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
+private fun engineIcon(kind: EngineKind): ImageVector = when (kind) {
+    EngineKind.CLOUDSTREAM -> Icons.Rounded.Cloud
+    EngineKind.HIKARI -> Icons.Rounded.Spa
+    EngineKind.NUVIO -> Icons.Rounded.PlayArrow
+    EngineKind.SKYSTREAM -> Icons.Rounded.CloudQueue
+    EngineKind.ANIYOMI -> Icons.Rounded.Tv
+    EngineKind.VEGA -> Icons.Rounded.LiveTv
+    EngineKind.ZANGETSU -> Icons.Rounded.Movie
+    EngineKind.STREMIO -> Icons.Rounded.Videocam
+    EngineKind.ANYMEX -> Icons.Rounded.AutoAwesome
+    EngineKind.KOTATSU -> Icons.Rounded.AutoStories
+    EngineKind.SEANIME -> Icons.Rounded.Extension
+    EngineKind.LNREADER -> Icons.Rounded.AutoStories
+    else -> Icons.Rounded.Extension
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -688,144 +763,227 @@ private fun ExtensionsHubScreen(
     onInstallExtension: (ExtensionItem) -> Unit,
     onUninstallExtension: (ExtensionItem) -> Unit,
     onToggleEnable: (String) -> Unit,
+    onOpenSource: (ExtensionItem) -> Unit,
     onImportLocalJar: () -> Unit,
     onTestJsRuntime: () -> Unit,
+    onUpdateSettings: ((AppSettings) -> AppSettings) -> Unit,
     onAddServer: (MediaServerConfig) -> Unit,
+    onDeleteServer: (String) -> Unit,
+    onUpdateDebrid: (DebridConfig) -> Unit,
+    onAddIptv: (IptvPlaylist) -> Unit,
+    onDeleteIptv: (String) -> Unit,
+    onOpenIptv: (IptvPlaylist) -> Unit,
     onAddScraper: (ScraperRule) -> Unit,
+    onDeleteScraper: (String) -> Unit,
+    onOpenScraper: (ScraperRule) -> Unit,
     onAddWebsite: (String, String) -> Unit,
+    onOpenWebView: (String, String) -> Unit,
     onExportRepoPack: () -> Unit,
     onImportRepoPack: (String) -> Unit
 ) {
     val t = LocalDayVerseTokens.current
-    var subTab by remember { mutableStateOf(ExtSubTab.MANAGE) }
+    var subTabIdx by remember { mutableIntStateOf(0) }
     var filterText by remember { mutableStateOf("") }
-    var selectedLang by remember { mutableStateOf("all") }
     var showAddRepo by remember { mutableStateOf(false) }
     var preselectEngine by remember { mutableStateOf(EngineKind.CLOUDSTREAM) }
     var showJarWarn by remember { mutableStateOf(false) }
     var showAddWeb by remember { mutableStateOf(false) }
-    var showAddServer by remember { mutableStateOf(false) }
+    var showServersDialog by remember { mutableStateOf(false) }
+    var showDebridDialog by remember { mutableStateOf(false) }
+    var showIptvDialog by remember { mutableStateOf(false) }
+    var showScraperDialog by remember { mutableStateOf(false) }
+    var showLangDialog by remember { mutableStateOf(false) }
+    var showWebSitesDialog by remember { mutableStateOf(false) }
     var debugRepoDialog by remember { mutableStateOf<ExtensionRepo?>(null) }
     var cloneJson by remember { mutableStateOf("") }
 
     val installedCount = state.extensions.count { it.installed }
     val enabledCount = state.extensions.count { it.installed && it.enabled }
-    val availableCount = state.extensions.count { !it.installed }
     val repoCount = state.repos.size
+    val webSites = state.extensions.filter { it.engine == EngineKind.WEBSITE }
+    val activeLangs = state.settings.activeLanguages
+
+    val engineGridOrder = listOf(
+        EngineKind.CLOUDSTREAM, EngineKind.HIKARI,
+        EngineKind.NUVIO, EngineKind.SKYSTREAM,
+        EngineKind.ANIYOMI, EngineKind.VEGA,
+        EngineKind.ZANGETSU, EngineKind.STREMIO,
+        EngineKind.ANYMEX, EngineKind.KOTATSU,
+        EngineKind.SEANIME, EngineKind.LNREADER
+    )
 
     Column(
         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Header + compact wrap-safe counters
+        // Header matching screenshots 1 & 2!
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Extensions Hub", fontSize = 22.sp, fontWeight = FontWeight.Black, color = t.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(if (isDesktop) "Desktop x64 Runtime" else "Android Multi-ABI Runtime", fontSize = 11.sp, color = t.textMuted, maxLines = 1)
-            }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                SupportBadge("$installedCount Installed", t.accent)
-                SupportBadge("$enabledCount Enabled", t.success)
-                SupportBadge("$repoCount Repos", t.warning)
+            Text("Extensions", fontSize = 26.sp, fontWeight = FontWeight.Black, color = t.textPrimary, modifier = Modifier.weight(1f), maxLines = 1)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                StatCounterBox(installedCount.toString(), "INST", t.accent)
+                StatCounterBox(enabledCount.toString(), "ON", t.accent)
+                StatCounterBox(repoCount.toString(), "REPO", t.accent)
             }
         }
 
-        // Sub-tabs: Manage / Repos / Available / Installed / Clone
-        Row(horizontalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-            ExtSubTab.entries.forEach { st ->
-                val lbl = when (st) {
-                    ExtSubTab.AVAILABLE -> "Available ($availableCount)"
-                    ExtSubTab.INSTALLED -> "Installed ($installedCount)"
-                    ExtSubTab.REPOS -> "Repos ($repoCount)"
-                    else -> st.label
+        // Rounded pill search bar
+        OutlinedTextField(
+            value = filterText,
+            onValueChange = { filterText = it },
+            placeholder = { Text("Filter engines & repos...") },
+            leadingIcon = { Icon(Icons.Rounded.Search, null, tint = t.textMuted) },
+            singleLine = true,
+            shape = RoundedCornerShape(50),
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        // Segmented Pill Bar matching screenshots 1 & 2!
+        SegmentedPillBar(
+            labels = listOf("Manage", "Repos", "Avail", "Installed", "Clone"),
+            selectedIndex = subTabIdx,
+            onSelect = { subTabIdx = it }
+        )
+
+        when (subTabIdx) {
+            // MANAGE — 2-col scalloped engine grid + utility menu card + Webview sites card!
+            0 -> {
+                val filteredEngines = engineGridOrder.filter {
+                    filterText.isBlank() || it.displayName.contains(filterText, true)
                 }
-                GlassPill(lbl, subTab == st) { subTab = st }
-            }
-            GlassPill("Import .jar", false) { showJarWarn = true }
-            GlassPill("Test JS", false, onClick = onTestJsRuntime)
-        }
-
-        // Live filter + lang selector
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = filterText,
-                onValueChange = { filterText = it },
-                placeholder = { Text("Filter engines, repos & extensions…") },
-                leadingIcon = { Icon(Icons.Rounded.Search, null) },
-                singleLine = true,
-                modifier = Modifier.weight(1f)
-            )
-            GlassPill("Lang: ${selectedLang.uppercase()}", false) {
-                selectedLang = when (selectedLang) {
-                    "all" -> "en"
-                    "en" -> "hi"
-                    "hi" -> "ja"
-                    else -> "all"
-                }
-            }
-        }
-
-        when (subTab) {
-            ExtSubTab.MANAGE -> {
-                val engines = EngineKind.entries.filter {
-                    it.id !in setOf("local_jar", "scraper", "iptv", "media_server", "website") &&
-                        (filterText.isBlank() || it.displayName.contains(filterText, true) || it.repoFormat.contains(filterText, true))
-                }.distinctBy { it.id }
-
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 16.dp), modifier = Modifier.weight(1f)) {
-                    item {
-                        Text("SUPPORTED ENGINES (${engines.size})", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = t.textMuted)
-                    }
-                    items(engines, key = { it.id }) { eng ->
-                        val sup = if (isDesktop) eng.desktopSupport else eng.androidSupport
-                        val count = state.repos.count { it.engine == eng }
-                        val badgeColor = when {
-                            !eng.hasRealParser -> t.warning
-                            sup.badge.contains("only") -> t.warning
-                            else -> t.accent
-                        }
-                        GlassCard(modifier = Modifier.fillMaxWidth(), onClick = { preselectEngine = eng; showAddRepo = true }) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(eng.displayName, fontWeight = FontWeight.SemiBold, color = t.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("${eng.mediaType.label} · ${eng.repoFormat} · $count repo(s)", fontSize = 11.sp, color = t.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(bottom = 12.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    val pairs = filteredEngines.chunked(2)
+                    items(pairs) { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                            row.forEach { eng ->
+                                val count = state.repos.count { it.engine == eng }
+                                val label = when {
+                                    eng == EngineKind.STREMIO -> "$count addon${if (count == 1) "" else "s"}"
+                                    else -> "$count repo${if (count == 1) "" else "s"}"
                                 }
-                                SupportBadge(if (eng.hasRealParser) sup.badge else "Parser Pending", badgeColor)
-                                Icon(Icons.Rounded.Add, "Add repo", tint = t.accent, modifier = Modifier.size(20.dp))
+                                GlassCard(
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(18.dp),
+                                    padding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                                    onClick = { preselectEngine = eng; showAddRepo = true }
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        ScallopedIconBadge(engineIcon(eng), size = 38.dp, iconSize = 18.dp)
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                if (eng == EngineKind.STREMIO) "Stremio" else eng.displayName.replace(" / Kototoro", ""),
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = t.textPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(label, fontSize = 11.sp, color = t.textMuted, maxLines = 1)
+                                        }
+                                    }
+                                }
+                            }
+                            if (row.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+
+                    // Source Language full-width pill row
+                    item {
+                        Spacer(Modifier.height(4.dp))
+                        GlassCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(50),
+                            padding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                            onClick = { showLangDialog = true }
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Icon(Icons.Rounded.Language, null, tint = t.accent, modifier = Modifier.size(20.dp))
+                                Text("Source language", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = t.textPrimary, modifier = Modifier.weight(1f))
+                                Text("${activeLangs.size}", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = t.accent)
                             }
                         }
                     }
 
+                    // Grouped utility card matching screenshots 1 & 2!
                     item {
-                        Spacer(Modifier.height(6.dp))
-                        Text("UTILITY TOOLS", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = t.textMuted)
-                        Spacer(Modifier.height(6.dp))
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            GlassPill("Import Local .jar", false) { showJarWarn = true }
-                            GlassPill("Refresh All Repos", false) { state.repos.filter { it.enabled }.forEach(onRefreshRepo) }
-                            GlassPill("Media Servers (${state.mediaServers.size})", false) { showAddServer = true }
-                            GlassPill("Add Website", false) { showAddWeb = true }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(t.cardBg)
+                                .border(1.dp, t.glassBorder, RoundedCornerShape(20.dp))
+                        ) {
+                            MenuRowItem(
+                                Icons.Rounded.AutoAwesome, Color(0xFFFBBF24),
+                                "Auto extensions",
+                                if (state.settings.autoExtensionsEnabled) "ON" else "OFF"
+                            ) {
+                                onUpdateSettings { it.copy(autoExtensionsEnabled = !it.autoExtensionsEnabled) }
+                            }
+                            HorizontalDivider(color = t.glassBorder, thickness = 0.5.dp)
+                            MenuRowItem(Icons.Rounded.Dns, Color(0xFF38BDF8), "Media Servers", "${state.mediaServers.size}") { showServersDialog = true }
+                            HorizontalDivider(color = t.glassBorder, thickness = 0.5.dp)
+                            MenuRowItem(Icons.Rounded.Bolt, Color(0xFFFB923C), "Debrid Services", "${state.debridServices.count { it.enabled }}") { showDebridDialog = true }
+                            HorizontalDivider(color = t.glassBorder, thickness = 0.5.dp)
+                            MenuRowItem(Icons.Rounded.LiveTv, Color(0xFF38BDF8), "IPTV playlists", "${state.iptvPlaylists.size}") { showIptvDialog = true }
+                            HorizontalDivider(color = t.glassBorder, thickness = 0.5.dp)
+                            MenuRowItem(Icons.Rounded.Build, Color(0xFF34D399), "Add universal scraper", "${state.scrapers.size}") { showScraperDialog = true }
+                            HorizontalDivider(color = t.glassBorder, thickness = 0.5.dp)
+                            MenuRowItem(Icons.Rounded.Public, Color(0xFFA78BFA), "Add website") { showAddWeb = true }
+                            HorizontalDivider(color = t.glassBorder, thickness = 0.5.dp)
+                            MenuRowItem(Icons.Rounded.Extension, t.accent, "Import local .jar") { showJarWarn = true }
+                            HorizontalDivider(color = t.glassBorder, thickness = 0.5.dp)
+                            MenuRowItem(Icons.Rounded.Refresh, t.success, "Test LNReader JS Runtime") { onTestJsRuntime() }
+                        }
+                    }
+
+                    // Webview sites card matching screenshots 1 & 2!
+                    item {
+                        GlassCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(20.dp),
+                            onClick = { showWebSitesDialog = true }
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                ScallopedIconBadge(Icons.Rounded.Public, size = 44.dp, iconSize = 20.dp)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Webview sites", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = t.textPrimary)
+                                    Text(
+                                        if (webSites.isEmpty()) "No sites added yet — tap to open"
+                                        else "${webSites.size} site(s) saved — tap to open",
+                                        fontSize = 11.sp,
+                                        color = t.textMuted
+                                    )
+                                }
+                                Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, tint = t.textMuted, modifier = Modifier.size(18.dp))
+                            }
                         }
                     }
                 }
             }
 
-            ExtSubTab.REPOS -> {
+            // REPOS
+            1 -> {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { showAddRepo = true }) { Text("Add Repo URL / Short Code") }
+                    Button(onClick = { showAddRepo = true }) { Text("Add Repo / Code") }
+                    if (state.repos.isNotEmpty()) {
+                        GlassPill("Refresh All", false) { state.repos.filter { it.enabled }.forEach(onRefreshRepo) }
+                    }
                 }
-                val repos = state.repos
-                    .filter { filterText.isBlank() || it.name.contains(filterText, true) || it.url.contains(filterText, true) || it.originalInput.contains(filterText, true) }
-                    .distinctBy { it.id }
-
+                val repos = state.repos.filter {
+                    filterText.isBlank() || it.name.contains(filterText, true) || it.url.contains(filterText, true)
+                }.distinctBy { it.id }
                 if (repos.isEmpty()) {
                     GlassCard(modifier = Modifier.fillMaxWidth()) {
-                        Text("No repositories added yet. Tap 'Add Repo URL / Short Code' to add a CloudStream, SkyStream, Mihon, Aniyomi, LNReader, or Stremio repo.", fontSize = 12.sp, color = t.textMuted)
+                        Text("No repositories added yet. Tap 'Add Repo / Code' or pick any engine in Manage.", fontSize = 12.sp, color = t.textMuted)
                     }
                 } else {
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
                         items(repos, key = { it.id }) { repo ->
-                            val statusColor = when {
+                            val col = when {
                                 repo.lastError != null && repo.extensionCount == 0 -> t.danger
                                 repo.lastHttpStatus in 200..299 && repo.extensionCount > 0 -> t.success
                                 else -> t.warning
@@ -833,34 +991,22 @@ private fun ExtensionsHubScreen(
                             GlassCard(modifier = Modifier.fillMaxWidth()) {
                                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text("${repo.name} · ${repo.engine.displayName}", fontWeight = FontWeight.SemiBold, color = t.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            val inputLine = if (repo.originalInput.isNotBlank() && repo.originalInput != repo.resolvedUrl) {
-                                                "Input: ${repo.originalInput} → ${repo.resolvedUrl.ifBlank { repo.url }}"
-                                            } else repo.resolvedUrl.ifBlank { repo.url }
-                                            Text(inputLine, fontSize = 10.sp, color = t.textMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        Column(Modifier.weight(1f)) {
+                                            Text("${repo.name} · ${repo.engine.displayName}", fontWeight = FontWeight.Bold, color = t.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(repo.resolvedUrl.ifBlank { repo.url }, fontSize = 10.sp, color = t.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
-                                        SupportBadge("${repo.extensionCount} ext", statusColor)
-                                        IconButton(onClick = { debugRepoDialog = repo }, modifier = Modifier.size(32.dp)) {
-                                            Icon(Icons.Rounded.BugReport, "View Debug Log", tint = t.textMuted, modifier = Modifier.size(18.dp))
+                                        SupportBadge("${repo.extensionCount} ext", col)
+                                        IconButton(onClick = { debugRepoDialog = repo }, modifier = Modifier.size(30.dp)) {
+                                            Icon(Icons.Rounded.BugReport, "Log", tint = t.textMuted, modifier = Modifier.size(17.dp))
                                         }
-                                        IconButton(onClick = { onRefreshRepo(repo) }, modifier = Modifier.size(32.dp)) {
-                                            Icon(Icons.Rounded.Refresh, "Refresh", tint = t.accent, modifier = Modifier.size(18.dp))
+                                        IconButton(onClick = { onRefreshRepo(repo) }, modifier = Modifier.size(30.dp)) {
+                                            Icon(Icons.Rounded.Refresh, "Refresh", tint = t.accent, modifier = Modifier.size(17.dp))
                                         }
-                                        IconButton(onClick = { onDeleteRepo(repo.id) }, modifier = Modifier.size(32.dp)) {
-                                            Icon(Icons.Rounded.Delete, "Delete", tint = t.danger, modifier = Modifier.size(18.dp))
+                                        IconButton(onClick = { onDeleteRepo(repo.id) }, modifier = Modifier.size(30.dp)) {
+                                            Icon(Icons.Rounded.Delete, "Delete", tint = t.danger, modifier = Modifier.size(17.dp))
                                         }
                                     }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        val httpLabel = if (repo.lastHttpStatus > 0) "HTTP ${repo.lastHttpStatus}" else "Pending"
-                                        SupportBadge(httpLabel, statusColor)
-                                        Text("Parsed: ${repo.rawParsedCount} · Saved: ${repo.extensionCount}", fontSize = 10.sp, color = t.textMuted)
-                                        Spacer(Modifier.weight(1f))
-                                        Text("View Debug Log", fontSize = 10.sp, color = t.accent, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { debugRepoDialog = repo })
-                                    }
-                                    repo.lastError?.let {
-                                        Text(it, fontSize = 11.sp, color = t.danger, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                                    }
+                                    repo.lastError?.let { Text(it, fontSize = 11.sp, color = t.danger, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                                 }
                             }
                         }
@@ -868,35 +1014,33 @@ private fun ExtensionsHubScreen(
                 }
             }
 
-            ExtSubTab.AVAILABLE -> {
+            // AVAILABLE
+            2 -> {
                 val list = state.extensions
                     .filter { !it.installed }
-                    .filter { selectedLang == "all" || it.lang.equals(selectedLang, true) || it.lang == "all" }
+                    .filter { state.settings.showNsfwSources || !it.nsfw }
+                    .filter { "all" in activeLangs || it.lang.lowercase() in activeLangs || it.lang == "all" }
                     .filter { filterText.isBlank() || it.name.contains(filterText, true) || it.engine.displayName.contains(filterText, true) }
                     .distinctBy { it.id }
 
                 if (list.isEmpty()) {
                     GlassCard(modifier = Modifier.fillMaxWidth()) {
-                        Text("No uninstalled extensions available yet. Add and refresh a supported repo in the Repos tab.", fontSize = 12.sp, color = t.textMuted)
+                        Text("No available extensions match your filters. Add & refresh a repo first.", fontSize = 12.sp, color = t.textMuted)
                     }
                 } else {
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
                         items(list, key = { it.id }) { ext ->
                             val prog = installingProgress[ext.id]
                             GlassCard(modifier = Modifier.fillMaxWidth()) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(ext.name, fontWeight = FontWeight.SemiBold, color = t.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text("${ext.engine.displayName} · v${ext.version} · ${ext.lang.uppercase()}", fontSize = 11.sp, color = t.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        if (ext.notes.isNotBlank()) {
-                                            Text(ext.notes, fontSize = 10.sp, color = t.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        }
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    ScallopedIconBadge(engineIcon(ext.engine), size = 38.dp, iconSize = 18.dp)
+                                    Column(Modifier.weight(1f)) {
+                                        Text(ext.name, fontWeight = FontWeight.Bold, color = t.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text("${ext.engine.displayName} · v${ext.version} · ${ext.lang.uppercase()}", fontSize = 11.sp, color = t.textMuted)
                                     }
                                     if (prog != null) {
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = t.accent)
-                                            Text(prog, fontSize = 10.sp, color = t.accent)
-                                        }
+                                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = t.accent)
+                                        Text(prog, fontSize = 10.sp, color = t.accent)
                                     } else {
                                         GlassPill("Install", selected = true) { onInstallExtension(ext) }
                                     }
@@ -907,29 +1051,34 @@ private fun ExtensionsHubScreen(
                 }
             }
 
-            ExtSubTab.INSTALLED -> {
+            // INSTALLED
+            3 -> {
                 val list = state.extensions
                     .filter { it.installed }
-                    .filter { selectedLang == "all" || it.lang.equals(selectedLang, true) || it.lang == "all" }
                     .filter { filterText.isBlank() || it.name.contains(filterText, true) || it.engine.displayName.contains(filterText, true) }
                     .distinctBy { it.id }
 
                 if (list.isEmpty()) {
                     GlassCard(modifier = Modifier.fillMaxWidth()) {
-                        Text("0 Installed. Download an extension from the Available tab (or import a local .jar / add a website) — only verified local packages appear here.", fontSize = 12.sp, color = t.textMuted)
+                        Text("0 Installed. Download an extension from Avail, import a .jar, or add a website.", fontSize = 12.sp, color = t.textMuted)
                     }
                 } else {
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
                         items(list, key = { it.id }) { ext ->
-                            GlassCard(modifier = Modifier.fillMaxWidth()) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(ext.name, fontWeight = FontWeight.SemiBold, color = t.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text("${ext.engine.displayName} · v${ext.version} · ${ext.lang.uppercase()}", fontSize = 11.sp, color = t.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        if (ext.notes.isNotBlank()) Text(ext.notes, fontSize = 10.sp, color = t.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            GlassCard(modifier = Modifier.fillMaxWidth(), onClick = { onOpenSource(ext) }) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    ScallopedIconBadge(engineIcon(ext.engine), size = 38.dp, iconSize = 18.dp)
+                                    Column(Modifier.weight(1f)) {
+                                        Text(ext.name, fontWeight = FontWeight.Bold, color = t.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text("${ext.engine.displayName} · v${ext.version} · ${ext.lang.uppercase()}", fontSize = 11.sp, color = t.textMuted)
+                                    }
+                                    if (ext.availableVersion != null) {
+                                        GlassPill("Update", selected = true) { onInstallExtension(ext) }
                                     }
                                     Switch(checked = ext.enabled, onCheckedChange = { onToggleEnable(ext.id) })
-                                    GlassPill("Remove", selected = false) { onUninstallExtension(ext) }
+                                    IconButton(onClick = { onUninstallExtension(ext) }, modifier = Modifier.size(30.dp)) {
+                                        Icon(Icons.Rounded.Delete, "Remove", tint = t.danger, modifier = Modifier.size(16.dp))
+                                    }
                                 }
                             }
                         }
@@ -937,12 +1086,13 @@ private fun ExtensionsHubScreen(
                 }
             }
 
-            ExtSubTab.CLONE -> {
+            // CLONE
+            4 -> {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                     GlassCard(modifier = Modifier.fillMaxWidth()) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("Clone / Migrate Repo Pack", fontWeight = FontWeight.Bold, color = t.textPrimary)
-                            Text("Export or paste a shareable JSON repo pack to clone your extension setup across Android & Desktop.", fontSize = 12.sp, color = t.textMuted)
+                            Text("Export or paste a shareable JSON repo pack across Android & Desktop.", fontSize = 12.sp, color = t.textMuted)
                             Button(onClick = onExportRepoPack) { Text("Export Repo Pack") }
                             OutlinedTextField(
                                 value = cloneJson,
@@ -958,23 +1108,17 @@ private fun ExtensionsHubScreen(
         }
     }
 
+    // --- Dialogs ---
     debugRepoDialog?.let { repo ->
         AlertDialog(
             onDismissRequest = { debugRepoDialog = null },
             title = { Text("Debug Log: ${repo.name}") },
             text = {
-                Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        repo.debugLog.ifBlank { "No fetch log recorded yet. Tap Refresh to inspect HTTP status & response body." },
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = t.textPrimary
-                    )
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    Text(repo.debugLog.ifBlank { "No fetch log recorded yet." }, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
                 }
             },
-            confirmButton = {
-                TextButton(onClick = { onRefreshRepo(repo); debugRepoDialog = null }) { Text("Refresh Now") }
-            },
+            confirmButton = { TextButton(onClick = { onRefreshRepo(repo); debugRepoDialog = null }) { Text("Refresh") } },
             dismissButton = { TextButton(onClick = { debugRepoDialog = null }) { Text("Close") } }
         )
     }
@@ -983,8 +1127,8 @@ private fun ExtensionsHubScreen(
         AlertDialog(
             onDismissRequest = { showJarWarn = false },
             title = { Text("Import Local .jar Extension") },
-            text = { Text("Third-party .jar parsers execute untrusted code. Only import files you trust.\n\nDesktop uses isolated URLClassLoader. Android loads DEX-packaged JARs from read-only app-private storage.") },
-            confirmButton = { TextButton(onClick = { showJarWarn = false; onImportLocalJar() }) { Text("I Trust — Pick .jar") } },
+            text = { Text("Only import trusted .jar files. Android loads DEX JARs from read-only app-private storage.") },
+            confirmButton = { TextButton(onClick = { showJarWarn = false; onImportLocalJar() }) { Text("Pick .jar") } },
             dismissButton = { TextButton(onClick = { showJarWarn = false }) { Text("Cancel") } }
         )
     }
@@ -999,37 +1143,15 @@ private fun ExtensionsHubScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = rName, onValueChange = { rName = it }, label = { Text("Repo Name (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(
-                        value = rInput,
-                        onValueChange = { rInput = it },
-                        label = { Text("URL, cloudstreamrepo://, or short code") },
-                        placeholder = { Text("e.g. hex or https://…/repo.json") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Text(
-                        "Short codes resolve via Settings → Short-Code Resolver (${state.settings.shortCodeResolverUrl}). GitHub blob URLs & stremio:// normalize automatically.",
-                        fontSize = 10.sp,
-                        color = t.textMuted
-                    )
+                    OutlinedTextField(value = rInput, onValueChange = { rInput = it }, label = { Text("URL, cloudstreamrepo://, or code") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                        EngineKind.entries.filter { it.id !in setOf("local_jar", "website") }.forEach { e ->
-                            val lbl = if (e.hasRealParser) e.displayName else "${e.displayName} *"
-                            GlassPill(lbl, rEng == e) { rEng = e }
-                        }
-                    }
-                    if (!rEng.hasRealParser) {
-                        Text("* Parser Pending: ${rEng.displayName} does not yet have a dedicated manifest parser.", fontSize = 10.sp, color = t.warning)
+                        engineGridOrder.forEach { e -> GlassPill(e.displayName, rEng == e) { rEng = e } }
                     }
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
-                    if (rInput.isNotBlank()) {
-                        onAddRepo(rInput.trim(), rName.trim(), rEng)
-                        showAddRepo = false
-                        subTab = ExtSubTab.REPOS
-                    }
+                    if (rInput.isNotBlank()) { onAddRepo(rInput.trim(), rName.trim(), rEng); showAddRepo = false; subTabIdx = 1 }
                 }) { Text("Add & Fetch") }
             },
             dismissButton = { TextButton(onClick = { showAddRepo = false }) { Text("Cancel") } }
@@ -1049,119 +1171,227 @@ private fun ExtensionsHubScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    if (wUrl.startsWith("http")) { onAddWebsite(wName.ifBlank { "Website" }, wUrl.trim()); showAddWeb = false }
-                }) { Text("Add") }
+                TextButton(onClick = { if (wUrl.startsWith("http")) { onAddWebsite(wName.ifBlank { "Website" }, wUrl.trim()); showAddWeb = false } }) { Text("Add") }
             },
             dismissButton = { TextButton(onClick = { showAddWeb = false }) { Text("Cancel") } }
         )
     }
 
-    if (showAddServer) {
+    if (showWebSitesDialog) {
+        AlertDialog(
+            onDismissRequest = { showWebSitesDialog = false },
+            title = { Text("WebView Sites") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    if (webSites.isEmpty()) Text("No sites added yet.", fontSize = 12.sp, color = t.textMuted)
+                    webSites.forEach { ws ->
+                        GlassCard(modifier = Modifier.fillMaxWidth(), onClick = { showWebSitesDialog = false; onOpenWebView(ws.baseUrl, ws.name) }) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(ws.name, fontWeight = FontWeight.Bold, color = t.textPrimary)
+                                    Text(ws.baseUrl, fontSize = 10.sp, color = t.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                IconButton(onClick = { onUninstallExtension(ws) }, modifier = Modifier.size(28.dp)) {
+                                    Icon(Icons.Rounded.Delete, "Delete", tint = t.danger, modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showWebSitesDialog = false; showAddWeb = true }) { Text("Add Site") } },
+            dismissButton = { TextButton(onClick = { showWebSitesDialog = false }) { Text("Close") } }
+        )
+    }
+
+    if (showLangDialog) {
+        val langs = listOf("all", "en", "hi", "ja", "es", "fr", "de", "pt", "ru", "ko", "zh", "id", "ar", "tr", "it", "vi", "th", "pl")
+        AlertDialog(
+            onDismissRequest = { showLangDialog = false },
+            title = { Text("Source Languages") },
+            text = {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    langs.forEach { code ->
+                        val sel = code in activeLangs
+                        GlassPill(code.uppercase(), sel) {
+                            onUpdateSettings { s ->
+                                val next = if (sel && s.activeLanguages.size > 1) s.activeLanguages - code else (s.activeLanguages + code).distinct()
+                                s.copy(activeLanguages = next)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showLangDialog = false }) { Text("Done") } }
+        )
+    }
+
+    if (showServersDialog) {
         var sName by remember { mutableStateOf("") }
         var sType by remember { mutableStateOf("Jellyfin") }
         var sUrl by remember { mutableStateOf("http://") }
+        var sKey by remember { mutableStateOf("") }
         AlertDialog(
-            onDismissRequest = { showAddServer = false },
-            title = { Text("Add Self-Hosted Media Server") },
+            onDismissRequest = { showServersDialog = false },
+            title = { Text("Media Servers") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    state.mediaServers.forEach { srv ->
+                        GlassCard(modifier = Modifier.fillMaxWidth()) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("${srv.name} (${srv.type})", fontWeight = FontWeight.Bold, color = t.textPrimary)
+                                    Text(srv.url, fontSize = 10.sp, color = t.textMuted, maxLines = 1)
+                                }
+                                IconButton(onClick = { onDeleteServer(srv.id) }, modifier = Modifier.size(28.dp)) {
+                                    Icon(Icons.Rounded.Delete, "Delete", tint = t.danger, modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                         listOf("Jellyfin", "Emby", "Plex", "Kavita", "Komga", "OPDS").forEach { tp ->
                             GlassPill(tp, sType == tp) { sType = tp }
                         }
                     }
-                    OutlinedTextField(value = sName, onValueChange = { sName = it }, label = { Text("Server Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = sName, onValueChange = { sName = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = sUrl, onValueChange = { sUrl = it }, label = { Text("Server URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = sKey, onValueChange = { sKey = it }, label = { Text("API Key (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
                     if (sUrl.startsWith("http")) {
-                        onAddServer(MediaServerConfig("srv_${System.currentTimeMillis()}", sName.ifBlank { sType }, sType, sUrl.trim()))
-                        showAddServer = false
+                        onAddServer(MediaServerConfig("srv_${System.currentTimeMillis()}", sName.ifBlank { sType }, sType, sUrl.trim(), sKey.trim()))
+                        sName = ""; sUrl = "http://"; sKey = ""
                     }
-                }) { Text("Connect") }
+                }) { Text("Add") }
             },
-            dismissButton = { TextButton(onClick = { showAddServer = false }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { showServersDialog = false }) { Text("Close") } }
         )
     }
-}
 
-@Composable
-private fun DownloadsAndHistoryScreen(state: DayVerseState) {
-    val t = LocalDayVerseTokens.current
-    Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Downloads & History", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = t.textPrimary)
-        GlassCard(modifier = Modifier.fillMaxWidth()) {
-            Text(
-                if (state.downloads.isEmpty()) "No active offline downloads."
-                else "${state.downloads.size} task(s) queued",
-                fontSize = 12.sp,
-                color = t.textMuted
-            )
-        }
-        GlassCard(modifier = Modifier.fillMaxWidth()) {
-            Text(
-                if (state.history.isEmpty()) "No resume history yet." else "${state.history.size} history item(s)",
-                fontSize = 12.sp,
-                color = t.textMuted
+    if (showDebridDialog) {
+        var editing by remember { mutableStateOf<DebridConfig?>(null) }
+        AlertDialog(
+            onDismissRequest = { showDebridDialog = false },
+            title = { Text("Debrid Services") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    state.debridServices.forEach { d ->
+                        GlassCard(modifier = Modifier.fillMaxWidth(), onClick = { editing = d }) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(d.provider, fontWeight = FontWeight.Bold, color = t.textPrimary, modifier = Modifier.weight(1f))
+                                SupportBadge(if (d.enabled) "ON" else "OFF", if (d.enabled) t.success else t.textMuted)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showDebridDialog = false }) { Text("Done") } }
+        )
+        editing?.let { d ->
+            var key by remember(d.id) { mutableStateOf(d.apiKey) }
+            var enabled by remember(d.id) { mutableStateOf(d.enabled) }
+            AlertDialog(
+                onDismissRequest = { editing = null },
+                title = { Text(d.provider) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(value = key, onValueChange = { key = it }, label = { Text("API Key") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Enabled", modifier = Modifier.weight(1f))
+                            Switch(checked = enabled, onCheckedChange = { enabled = it })
+                        }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { onUpdateDebrid(d.copy(apiKey = key.trim(), enabled = enabled)); editing = null }) { Text("Save") } },
+                dismissButton = { TextButton(onClick = { editing = null }) { Text("Cancel") } }
             )
         }
     }
-}
 
-@Composable
-private fun NovelReaderPreview(
-    chapterIdx: Int,
-    customTitle: String? = null,
-    customChapterTitle: String? = null,
-    customBody: String? = null,
-    theme: NovelTheme,
-    fontSize: Int,
-    onChangeTheme: (NovelTheme) -> Unit,
-    onPrev: () -> Unit,
-    onNext: () -> Unit,
-    onClose: () -> Unit
-) {
-    val bg = when (theme) {
-        NovelTheme.OLED -> Color.Black
-        NovelTheme.DARK -> Color(0xFF10161D)
-        NovelTheme.SEPIA -> Color(0xFFF5ECD7)
-        NovelTheme.LIGHT -> Color(0xFFFAFAFA)
+    if (showIptvDialog) {
+        var name by remember { mutableStateOf("") }
+        var url by remember { mutableStateOf("https://") }
+        AlertDialog(
+            onDismissRequest = { showIptvDialog = false },
+            title = { Text("IPTV Playlists (M3U / M3U8)") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    state.iptvPlaylists.forEach { pl ->
+                        GlassCard(modifier = Modifier.fillMaxWidth(), onClick = { showIptvDialog = false; onOpenIptv(pl) }) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(pl.name, fontWeight = FontWeight.Bold, color = t.textPrimary)
+                                    Text("${pl.channelCount} ch · ${pl.url}", fontSize = 10.sp, color = t.textMuted, maxLines = 1)
+                                }
+                                IconButton(onClick = { onDeleteIptv(pl.id) }, modifier = Modifier.size(28.dp)) {
+                                    Icon(Icons.Rounded.Delete, "Delete", tint = t.danger, modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
+                    }
+                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Playlist Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = url, onValueChange = { url = it }, label = { Text("M3U / M3U8 URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (url.startsWith("http")) { onAddIptv(IptvPlaylist("iptv_${System.currentTimeMillis()}", name.ifBlank { "IPTV" }, url.trim())); name = ""; url = "https://" }
+                }) { Text("Add") }
+            },
+            dismissButton = { TextButton(onClick = { showIptvDialog = false }) { Text("Close") } }
+        )
     }
-    val fg = if (theme == NovelTheme.SEPIA || theme == NovelTheme.LIGHT) Color(0xFF1E293B) else Color(0xFFE2E8F0)
-    Column(modifier = Modifier.fillMaxSize().background(bg).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(customChapterTitle ?: "Chapter ${chapterIdx + 1}", fontWeight = FontWeight.Bold, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (!customTitle.isNullOrBlank()) Text(customTitle, fontSize = 11.sp, color = fg.copy(alpha = 0.7f), maxLines = 1)
-            }
-            TextButton(onClick = onClose) { Text("Close") }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-            NovelTheme.entries.forEach { nt -> GlassPill(nt.label, theme == nt) { onChangeTheme(nt) } }
-        }
-        AnimatedContent(
-            targetState = customBody ?: chapterIdx.toString(),
-            transitionSpec = { fadeIn() togetherWith fadeOut() },
-            modifier = Modifier.weight(1f)
-        ) { _ ->
-            Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                Text(
-                    customBody ?: "Day Verse flicker-free reader — Chapter ${chapterIdx + 1}.\n\nTheme-matched crossfade eliminates white flashes across OLED Black, Dark, Sepia, and Light modes. Load any LNReader JS plugin to read real chapters here.",
-                    fontSize = fontSize.sp,
-                    lineHeight = (fontSize * 1.65f).sp,
-                    color = fg
-                )
-            }
-        }
-        if (customBody == null) {
-            Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                Button(onClick = onPrev, enabled = chapterIdx > 0) { Text("← Previous") }
-                Button(onClick = onNext) { Text("Next →") }
-            }
-        }
+
+    if (showScraperDialog) {
+        var name by remember { mutableStateOf("") }
+        var base by remember { mutableStateOf("https://") }
+        var itemSel by remember { mutableStateOf("article") }
+        var titleSel by remember { mutableStateOf("h2, .title") }
+        var linkSel by remember { mutableStateOf("a") }
+        var coverSel by remember { mutableStateOf("img") }
+        var chSel by remember { mutableStateOf(".chapter a") }
+        var contentSel by remember { mutableStateOf(".content, article") }
+        AlertDialog(
+            onDismissRequest = { showScraperDialog = false },
+            title = { Text("Universal CSS Scraper") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    state.scrapers.forEach { sc ->
+                        GlassCard(modifier = Modifier.fillMaxWidth(), onClick = { showScraperDialog = false; onOpenScraper(sc) }) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(sc.name, fontWeight = FontWeight.Bold, color = t.textPrimary)
+                                    Text(sc.baseUrl, fontSize = 10.sp, color = t.textMuted, maxLines = 1)
+                                }
+                                IconButton(onClick = { onDeleteScraper(sc.id) }, modifier = Modifier.size(28.dp)) {
+                                    Icon(Icons.Rounded.Delete, "Delete", tint = t.danger, modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
+                    }
+                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Scraper Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = base, onValueChange = { base = it }, label = { Text("Base / List URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = itemSel, onValueChange = { itemSel = it }, label = { Text("Item Selector") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = titleSel, onValueChange = { titleSel = it }, label = { Text("Title Selector") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = linkSel, onValueChange = { linkSel = it }, label = { Text("Link Selector") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = coverSel, onValueChange = { coverSel = it }, label = { Text("Cover img Selector") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = chSel, onValueChange = { chSel = it }, label = { Text("Chapter Selector") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = contentSel, onValueChange = { contentSel = it }, label = { Text("Content Selector") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (base.startsWith("http")) {
+                        onAddScraper(ScraperRule("sc_${System.currentTimeMillis()}", name.ifBlank { "Scraper" }, base.trim(), MediaType.NOVEL, itemSel, titleSel, linkSel, coverSel, chSel, contentSel))
+                        showScraperDialog = false
+                    }
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { showScraperDialog = false }) { Text("Close") } }
+        )
     }
 }
 
@@ -1171,36 +1401,22 @@ private fun SettingsScreen(
     state: DayVerseState,
     onUpdateSettings: ((AppSettings) -> AppSettings) -> Unit,
     onExportBackup: (Boolean) -> Unit,
-    onImportBackup: (String) -> Unit
+    onImportBackup: (String) -> Unit,
+    onClearHistory: () -> Unit
 ) {
     val t = LocalDayVerseTokens.current
     var includeJars by remember { mutableStateOf(true) }
     var pasteBackup by remember { mutableStateOf("") }
     var resolverText by remember(state.settings.shortCodeResolverUrl) { mutableStateOf(state.settings.shortCodeResolverUrl) }
 
-    Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Settings", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = t.textPrimary)
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text("Settings", fontSize = 26.sp, fontWeight = FontWeight.Black, color = t.textPrimary)
 
         GlassCard(modifier = Modifier.fillMaxWidth()) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Short-Code Resolver Base URL", fontWeight = FontWeight.Bold, color = t.textPrimary)
-                Text("Used when you enter a plain short code (e.g. 'megarepo') in Extensions → Repos → Add Repo.", fontSize = 11.sp, color = t.textMuted)
-                OutlinedTextField(
-                    value = resolverText,
-                    onValueChange = { resolverText = it },
-                    label = { Text("Resolver URL") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Button(onClick = {
-                    val trimmed = resolverText.trim().let { if (it.endsWith("/")) it else "$it/" }
-                    onUpdateSettings { it.copy(shortCodeResolverUrl = trimmed) }
-                }) { Text("Save Resolver URL") }
-            }
-        }
-
-        GlassCard(modifier = Modifier.fillMaxWidth()) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Theme Palette", fontWeight = FontWeight.Bold, color = t.textPrimary)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     ThemePalette.entries.forEach { p ->
@@ -1218,13 +1434,59 @@ private fun SettingsScreen(
 
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Reader & Player", fontWeight = FontWeight.Bold, color = t.textPrimary)
+                Text("Manga Reading Mode", fontSize = 12.sp, color = t.textMuted)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    MangaReadMode.entries.forEach { m ->
+                        GlassPill(m.label, state.settings.mangaReadMode == m) { onUpdateSettings { it.copy(mangaReadMode = m) } }
+                    }
+                }
+                Text("Preferred Stream Quality", fontSize = 12.sp, color = t.textMuted)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("2160p", "1080p", "720p", "480p", "Auto").forEach { q ->
+                        GlassPill(q, state.settings.preferredQuality == q) { onUpdateSettings { it.copy(preferredQuality = q) } }
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Text("Show NSFW extensions", fontSize = 13.sp, color = t.textPrimary, modifier = Modifier.weight(1f))
+                    Switch(checked = state.settings.showNsfwSources, onCheckedChange = { v -> onUpdateSettings { it.copy(showNsfwSources = v) } })
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Text("Auto-check extension updates", fontSize = 13.sp, color = t.textPrimary, modifier = Modifier.weight(1f))
+                    Switch(checked = state.settings.autoCheckUpdates, onCheckedChange = { v -> onUpdateSettings { it.copy(autoCheckUpdates = v) } })
+                }
+            }
+        }
+
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Short-Code Resolver Base URL", fontWeight = FontWeight.Bold, color = t.textPrimary)
+                OutlinedTextField(
+                    value = resolverText,
+                    onValueChange = { resolverText = it },
+                    label = { Text("Resolver URL") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Button(onClick = {
+                    val trimmed = resolverText.trim().let { if (it.endsWith("/")) it else "$it/" }
+                    onUpdateSettings { it.copy(shortCodeResolverUrl = trimmed) }
+                }) { Text("Save Resolver URL") }
+            }
+        }
+
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Backup & Restore (*.dvbackup)", fontWeight = FontWeight.Bold, color = t.textPrimary)
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     Text("Include local .jar extension metadata", fontSize = 12.sp, color = t.textPrimary, modifier = Modifier.weight(1f))
                     Switch(checked = includeJars, onCheckedChange = { includeJars = it })
                 }
-                Button(onClick = { onExportBackup(includeJars) }) { Text("Export *.dvbackup") }
-                OutlinedTextField(value = pasteBackup, onValueChange = { pasteBackup = it }, label = { Text("Paste *.dvbackup JSON to restore") }, modifier = Modifier.fillMaxWidth().height(96.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { onExportBackup(includeJars) }) { Text("Export Backup") }
+                    GlassPill("Clear History", false, onClick = onClearHistory)
+                }
+                OutlinedTextField(value = pasteBackup, onValueChange = { pasteBackup = it }, label = { Text("Paste *.dvbackup JSON") }, modifier = Modifier.fillMaxWidth().height(90.dp))
                 Button(onClick = { onImportBackup(pasteBackup) }, enabled = pasteBackup.isNotBlank()) { Text("Restore Backup") }
             }
         }

@@ -14,8 +14,8 @@ android {
         applicationId = "com.raceanime.dayverse"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2101
-        versionName = "2.1.1"
+        versionCode = 2200
+        versionName = "2.2.0"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")

@@ -24,7 +24,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Deb, TargetFormat.AppImage, TargetFormat.Msi, TargetFormat.Exe)
             packageName = "DayVerse"
-            packageVersion = "2.1.1"
+            packageVersion = "2.2.0"
             description = "Unified open-source KMP media app (Manga, Anime, Novels, EPUB, Universal Extensions Hub)"
             vendor = "RaceAnime"
             linux {
