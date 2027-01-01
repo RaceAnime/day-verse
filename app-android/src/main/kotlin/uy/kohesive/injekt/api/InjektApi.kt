@@ -36,14 +36,14 @@ interface InjektRegistrar {
 }
 
 abstract class InjektScope : InjektFactory, InjektRegistrar {
-    abstract fun getInstance(forType: Type): Any
+    protected abstract fun resolveInstance(forType: Type): Any
 
     @Suppress("UNCHECKED_CAST")
-    override fun <R : Any> getInstance(forType: Type): R = getInstance(forType) as R
+    override fun <R : Any> getInstance(forType: Type): R = resolveInstance(forType) as R
 
     @Suppress("UNCHECKED_CAST")
     override fun <R : Any> getInstanceOrNull(forType: Type): R? =
-        runCatching { getInstance(forType) as R }.getOrNull()
+        runCatching { resolveInstance(forType) as R }.getOrNull()
 }
 
 class InjektException(message: String) : RuntimeException(message)

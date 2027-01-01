@@ -16,7 +16,7 @@ private val defaultNetworkHelper = NetworkHelper()
 private val singletonRegistry = ConcurrentHashMap<String, Any>()
 
 private val defaultInjektScope: InjektScope = object : InjektScope() {
-    override fun getInstance(forType: Type): Any {
+    override fun resolveInstance(forType: Type): Any {
         val typeDesc = forType.toString()
         singletonRegistry[typeDesc]?.let { return it }
         return when {

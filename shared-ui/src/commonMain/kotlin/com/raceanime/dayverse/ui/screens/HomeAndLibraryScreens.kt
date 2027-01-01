@@ -704,7 +704,7 @@ fun GlobalSearchScreen(
             }
             items(results, key = { it.first.id }) { (src, list) ->
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SectionHeader(src.name, src.engine.displayName, "Open") { onOpenSource(src) }
+                    SectionHeader(src.name, src.engine.displayName, "Open", onAction = { onOpenSource(src) })
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         items(list, key = { it.id }) { item ->
                             PosterCard(item.title, item.posterUrl, http, item.mediaTypeHint, item.rating, onClick = { onOpenSource(src) })
