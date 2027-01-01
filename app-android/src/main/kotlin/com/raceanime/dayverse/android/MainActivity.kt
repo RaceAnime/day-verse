@@ -55,6 +55,7 @@ class MainActivity : ComponentActivity() {
             DayVerseApp(
                 isDesktop = false,
                 store = store,
+                storageDir = filesDir,
                 onPickLocalJar = { cb ->
                     pendingStatusCb = cb
                     jarPicker.launch(arrayOf("application/java-archive", "application/octet-stream", "*/*"))

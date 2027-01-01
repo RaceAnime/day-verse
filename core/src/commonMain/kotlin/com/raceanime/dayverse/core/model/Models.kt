@@ -18,27 +18,28 @@ enum class EngineKind(
     val mediaType: MediaType,
     val repoFormat: String,
     val desktopSupport: RuntimeSupport,
-    val androidSupport: RuntimeSupport
+    val androidSupport: RuntimeSupport,
+    val hasRealParser: Boolean = false
 ) {
-    MIHON("mihon", "Tachiyomi / Mihon", MediaType.MANGA, "index.min.json (APK)", RuntimeSupport.MANIFEST_ONLY, RuntimeSupport.APK_LOADER),
-    KOTATSU("kotatsu", "Kotatsu / Kototoro", MediaType.MANGA, "JAR / Parser repo", RuntimeSupport.JVM_JAR, RuntimeSupport.DEX_JAR),
-    LNREADER("lnreader", "LNReader", MediaType.NOVEL, "plugins.json (JS)", RuntimeSupport.JS_RUNTIME, RuntimeSupport.JS_RUNTIME),
-    IREADER("ireader", "IReader", MediaType.NOVEL, "IReader repo / EPUB", RuntimeSupport.FULL_LOCAL, RuntimeSupport.FULL_LOCAL),
-    ANIYOMI("aniyomi", "Aniyomi", MediaType.ANIME, "index.min.json (APK)", RuntimeSupport.MANIFEST_ONLY, RuntimeSupport.APK_LOADER),
-    CLOUDSTREAM("cloudstream", "CloudStream", MediaType.STREAMING, "repo.json (.cs3)", RuntimeSupport.MANIFEST_ONLY, RuntimeSupport.APK_LOADER),
-    HIKARI("hikari", "Hikari", MediaType.ANIME, "Hikari JSON repo", RuntimeSupport.MANIFEST_HTTP, RuntimeSupport.MANIFEST_HTTP),
-    NUVIO("nuvio", "Nuvio", MediaType.STREAMING, "Nuvio provider JSON", RuntimeSupport.MANIFEST_HTTP, RuntimeSupport.MANIFEST_HTTP),
-    SKYSTREAM("skystream", "SkyStream", MediaType.STREAMING, "SkyStream repo JSON", RuntimeSupport.MANIFEST_HTTP, RuntimeSupport.MANIFEST_HTTP),
-    VEGA("vega", "Vega", MediaType.STREAMING, "Vega provider JSON", RuntimeSupport.MANIFEST_HTTP, RuntimeSupport.MANIFEST_HTTP),
-    ZANGETSU("zangetsu", "Zangetsu", MediaType.ANIME, "Zangetsu repo JSON", RuntimeSupport.MANIFEST_HTTP, RuntimeSupport.MANIFEST_HTTP),
-    STREMIO("stremio", "Stremio Addons", MediaType.STREAMING, "manifest.json (HTTP)", RuntimeSupport.FULL_HTTP, RuntimeSupport.FULL_HTTP),
-    ANYMEX("anymex", "Anymex / Sora", MediaType.ANIME, "Sora JS module repo", RuntimeSupport.JS_RUNTIME, RuntimeSupport.JS_RUNTIME),
-    SEANIME("seanime", "Seanime", MediaType.ANIME, "Seanime repo JSON", RuntimeSupport.MANIFEST_HTTP, RuntimeSupport.MANIFEST_HTTP),
-    LOCAL_JAR("local_jar", "Local JAR Parser", MediaType.MANGA, "Local .jar import", RuntimeSupport.JVM_JAR, RuntimeSupport.DEX_JAR),
-    SCRAPER("scraper", "Universal Scraper", MediaType.MANGA, "CSS / XPath / JSONPath", RuntimeSupport.FULL_HTTP, RuntimeSupport.FULL_HTTP),
-    IPTV("iptv", "IPTV Playlist", MediaType.STREAMING, "M3U / M3U8 + EPG", RuntimeSupport.FULL_HTTP, RuntimeSupport.FULL_HTTP),
-    MEDIA_SERVER("media_server", "Media Server", MediaType.STREAMING, "Jellyfin / Emby / Plex / Kavita / Komga / OPDS", RuntimeSupport.FULL_HTTP, RuntimeSupport.FULL_HTTP),
-    WEBSITE("website", "Web Site / WebView", MediaType.NOVEL, "Direct URL / Cookies", RuntimeSupport.FULL_HTTP, RuntimeSupport.FULL_HTTP)
+    MIHON("mihon", "Tachiyomi / Mihon", MediaType.MANGA, "index.min.json (APK)", RuntimeSupport.MANIFEST_ONLY, RuntimeSupport.APK_LOADER, hasRealParser = true),
+    KOTATSU("kotatsu", "Kotatsu / Kototoro", MediaType.MANGA, "JAR / Parser repo", RuntimeSupport.PARSER_PENDING, RuntimeSupport.PARSER_PENDING, hasRealParser = false),
+    LNREADER("lnreader", "LNReader", MediaType.NOVEL, "plugins.json (JS)", RuntimeSupport.JS_RUNTIME, RuntimeSupport.JS_RUNTIME, hasRealParser = true),
+    IREADER("ireader", "IReader", MediaType.NOVEL, "IReader repo / EPUB", RuntimeSupport.PARSER_PENDING, RuntimeSupport.PARSER_PENDING, hasRealParser = false),
+    ANIYOMI("aniyomi", "Aniyomi", MediaType.ANIME, "index.min.json (APK)", RuntimeSupport.MANIFEST_ONLY, RuntimeSupport.APK_LOADER, hasRealParser = true),
+    CLOUDSTREAM("cloudstream", "CloudStream", MediaType.STREAMING, "repo.json → pluginLists (.cs3)", RuntimeSupport.MANIFEST_ONLY, RuntimeSupport.APK_LOADER, hasRealParser = true),
+    HIKARI("hikari", "Hikari", MediaType.ANIME, "Hikari JSON repo", RuntimeSupport.PARSER_PENDING, RuntimeSupport.PARSER_PENDING, hasRealParser = false),
+    NUVIO("nuvio", "Nuvio", MediaType.STREAMING, "Nuvio provider JSON", RuntimeSupport.PARSER_PENDING, RuntimeSupport.PARSER_PENDING, hasRealParser = false),
+    SKYSTREAM("skystream", "SkyStream", MediaType.STREAMING, "SkyStream mega/repo JSON (.cs3)", RuntimeSupport.MANIFEST_ONLY, RuntimeSupport.APK_LOADER, hasRealParser = true),
+    VEGA("vega", "Vega", MediaType.STREAMING, "Vega provider JSON", RuntimeSupport.PARSER_PENDING, RuntimeSupport.PARSER_PENDING, hasRealParser = false),
+    ZANGETSU("zangetsu", "Zangetsu", MediaType.ANIME, "Zangetsu repo JSON", RuntimeSupport.PARSER_PENDING, RuntimeSupport.PARSER_PENDING, hasRealParser = false),
+    STREMIO("stremio", "Stremio Addons", MediaType.STREAMING, "manifest.json (HTTP)", RuntimeSupport.FULL_HTTP, RuntimeSupport.FULL_HTTP, hasRealParser = true),
+    ANYMEX("anymex", "Anymex / Sora", MediaType.ANIME, "Sora JS module repo", RuntimeSupport.PARSER_PENDING, RuntimeSupport.PARSER_PENDING, hasRealParser = false),
+    SEANIME("seanime", "Seanime", MediaType.ANIME, "Seanime repo JSON", RuntimeSupport.PARSER_PENDING, RuntimeSupport.PARSER_PENDING, hasRealParser = false),
+    LOCAL_JAR("local_jar", "Local JAR Parser", MediaType.MANGA, "Local .jar import", RuntimeSupport.JVM_JAR, RuntimeSupport.DEX_JAR, hasRealParser = true),
+    SCRAPER("scraper", "Universal Scraper", MediaType.MANGA, "CSS / XPath / JSONPath", RuntimeSupport.FULL_HTTP, RuntimeSupport.FULL_HTTP, hasRealParser = true),
+    IPTV("iptv", "IPTV Playlist", MediaType.STREAMING, "M3U / M3U8 + EPG", RuntimeSupport.FULL_HTTP, RuntimeSupport.FULL_HTTP, hasRealParser = true),
+    MEDIA_SERVER("media_server", "Media Server", MediaType.STREAMING, "Jellyfin / Emby / Plex / Kavita / Komga / OPDS", RuntimeSupport.FULL_HTTP, RuntimeSupport.FULL_HTTP, hasRealParser = true),
+    WEBSITE("website", "Web Site / WebView", MediaType.NOVEL, "Direct URL / Cookies", RuntimeSupport.FULL_HTTP, RuntimeSupport.FULL_HTTP, hasRealParser = true)
 }
 
 @Serializable
@@ -50,7 +51,8 @@ enum class RuntimeSupport(val badge: String) {
     DEX_JAR("DEX / APK"),
     APK_LOADER("Android APK"),
     MANIFEST_HTTP("Manifest / HTTP"),
-    MANIFEST_ONLY("Android-only APK")
+    MANIFEST_ONLY("Android-only APK"),
+    PARSER_PENDING("Parser Pending")
 }
 
 @Serializable
@@ -59,11 +61,17 @@ data class ExtensionRepo(
     val name: String,
     val url: String,
     val engine: EngineKind,
+    val originalInput: String = "",
+    val resolvedUrl: String = "",
     val enabled: Boolean = true,
     val autoUpdate: Boolean = true,
     val lastRefreshedAt: Long = 0L,
     val extensionCount: Int = 0,
-    val lastError: String? = null
+    val rawParsedCount: Int = 0,
+    val lastHttpStatus: Int = 0,
+    val lastContentType: String = "",
+    val lastError: String? = null,
+    val debugLog: String = ""
 )
 
 @Serializable
@@ -77,7 +85,11 @@ data class ExtensionItem(
     val baseUrl: String = "",
     val downloadUrl: String = "",
     val localPath: String? = null,
+    val downloadedBytes: Long = 0L,
     val iconUrl: String? = null,
+    val packageId: String = "",
+    val internalName: String = "",
+    val tvTypes: List<String> = emptyList(),
     val nsfw: Boolean = false,
     val installed: Boolean = false,
     val enabled: Boolean = true,
@@ -263,7 +275,8 @@ data class AppSettings(
     val wifiOnlyDownloads: Boolean = true,
     val parallelDownloads: Int = 3,
     val downloadDir: String = "",
-    val activeLanguages: List<String> = listOf("en", "all")
+    val activeLanguages: List<String> = listOf("en", "all"),
+    val shortCodeResolverUrl: String = "https://cutt.ly/"
 )
 
 @Serializable

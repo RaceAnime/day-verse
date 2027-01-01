@@ -25,6 +25,7 @@ fun main() = application {
         DayVerseApp(
             isDesktop = true,
             store = store,
+            storageDir = home,
             onPickLocalJar = { cb ->
                 val fd = FileDialog(null as Frame?, "Import Local .jar Extension(s)", FileDialog.LOAD).apply {
                     isMultipleMode = true
