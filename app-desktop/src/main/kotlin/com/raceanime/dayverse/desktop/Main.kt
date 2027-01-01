@@ -36,8 +36,9 @@ fun main() = application {
                 var state = store.load()
                 files.forEach { f ->
                     val res = PlatformJarLoader.loadIsolated(home, f)
-                    if (res.ok && res.item != null) {
-                        state = store.upsertExtension(state, res.item)
+                    val loaded = res.item
+                    if (res.ok && loaded != null) {
+                        state = store.upsertExtension(state, loaded)
                         imported++
                     }
                 }

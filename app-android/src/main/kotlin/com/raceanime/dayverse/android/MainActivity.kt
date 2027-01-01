@@ -41,8 +41,9 @@ class MainActivity : ComponentActivity() {
                         }
                         val res = PlatformJarLoader.loadIsolated(filesDir, tmp)
                         tmp.delete()
-                        if (res.ok && res.item != null) {
-                            state = store.upsertExtension(state, res.item)
+                        val loaded = res.item
+                        if (res.ok && loaded != null) {
+                            state = store.upsertExtension(state, loaded)
                             imported++
                         }
                     }
