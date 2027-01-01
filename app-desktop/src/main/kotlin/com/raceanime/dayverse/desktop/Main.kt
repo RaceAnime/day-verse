@@ -1,5 +1,7 @@
 package com.raceanime.dayverse.desktop
 
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
@@ -12,14 +14,22 @@ import java.awt.FileDialog
 import java.awt.Frame
 import java.io.File
 import java.net.URI
+import javax.imageio.ImageIO
 
 fun main() = application {
     val home = File(System.getProperty("user.home"), ".dayverse").apply { mkdirs() }
     val store = DayVerseStore(File(home, "dayverse_state.json"))
 
+    val windowIcon = runCatching {
+        object {}.javaClass.getResourceAsStream("/dayverse_icon.png")?.use { inp ->
+            BitmapPainter(ImageIO.read(inp).toComposeImageBitmap())
+        }
+    }.getOrNull()
+
     Window(
         onCloseRequest = ::exitApplication,
         title = "Day Verse",
+        icon = windowIcon,
         state = rememberWindowState(width = 1280.dp, height = 820.dp)
     ) {
         DayVerseApp(

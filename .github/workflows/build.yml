@@ -55,3 +55,27 @@ jobs:
         with:
           name: DayVerse-linux-x64
           path: dist-desktop/*
+
+  publish-release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [ build-android, build-desktop-linux ]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Android artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: DayVerse-android
+          path: release-dist
+      - name: Download Desktop Linux artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: DayVerse-linux-x64
+          path: release-dist
+      - name: List release assets
+        run: ls -lh release-dist/
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "Day Verse ${{ github.ref_name }}"
+          generate_release_notes: true
+          files: release-dist/*
